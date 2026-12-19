@@ -1,6 +1,6 @@
 # Alora
 
-Alora brings year-round food sharing and human connection together. FoodShare helps surplus food find people and organizations that can use it. PostOffice, developed independently by a teammate, brings community messages and letters. The Winter Wedding Food Rescue is a seasonal campaign within the broader platform.
+Alora brings year-round food sharing and human connection together. FoodShare helps surplus food find people and organizations that can use it. The Winter Post Office provides a shared community board backed by an optional AWS API. The Winter Wedding Food Rescue is a seasonal campaign within the broader platform.
 
 ## Start the frontend
 
@@ -12,7 +12,7 @@ npm run dev
 
 ## Backend
 
-Run the standard library test suite from the root with `python -m unittest discover -s backend/tests`. With AWS SAM CLI and Docker installed, run `sam local start-api --template infrastructure/template.yaml` to serve `/health` locally.
+With AWS SAM CLI and Docker installed, run `sam local start-api --template infrastructure/template.yaml` from the root to serve the health, FoodShare, and Post Office Lambda routes. SAM does not create or emulate DynamoDB tables; data routes need the corresponding table provisioned. Copy `frontend/.env.example` to `frontend/.env.local` for configuration. After deployment, use the `PostOfficeApiUrl` and `DonationsApi` stack outputs. FoodShare discovery uses the public donations route; posting an offering requires an existing confirmed Cognito account. The frontend keeps its Cognito ID token in memory only. Leave API URLs unset for local sample content; that content stays in the browser and is not shared.
 
 See [architecture](docs/architecture.md), [API contracts](docs/api-contracts.md), [PostOffice integration](docs/postoffice-integration.md), and [development workflow](docs/development-workflow.md).
 
