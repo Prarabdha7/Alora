@@ -6,13 +6,47 @@ Globals:
     Runtime: python3.12
     Timeout: 5
     MemorySize: 128
+  Api:
+    Auth:
+      Authorizers:
+        AloraCognitoAuthorizer:
+          UserPoolArn: !GetAtt AloraUserPool.Arn
+          Identity:
+            Header: Authorization
 Resources:
+  AloraUserPool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: alora-users
+      UsernameAttributes:
+        - email
+      AutoVerifiedAttributes:
+        - email
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 10
+          RequireLowercase: true
+          RequireNumbers: true
+          RequireSymbols: true
+          RequireUppercase: true
+      DeletionProtection: ACTIVE
+  AloraUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref AloraUserPool
+      ClientName: alora-web
+      GenerateSecret: false
+      ExplicitAuthFlows:
+        - ALLOW_USER_SRP_AUTH
+        - ALLOW_USER_PASSWORD_AUTH
+        - ALLOW_REFRESH_TOKEN_AUTH
   DonationsTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
       BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
       AttributeDefinitions:
         - AttributeName: donationId
           AttributeType: S
@@ -73,6 +107,8 @@ Resources:
           Properties:
             Path: /donations
             Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
         ListDonations:
           Type: Api
           Properties:
@@ -83,7 +119,18 @@ Resources:
           Properties:
             Path: /donations/{donationId}
             Method: get
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
 Outputs:
   HealthApi:
     Description: Health endpoint URL
     Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/health
+  DonationsApi:
+    Description: Donation API base URL
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/donations
+  CognitoUserPoolId:
+    Description: Cognito User Pool ID
+    Value: !Ref AloraUserPool
+  CognitoUserPoolClientId:
+    Description: Public client ID for the Alora web application
+    Value: !Ref AloraUserPoolClient

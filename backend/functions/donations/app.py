@@ -164,12 +164,28 @@ def list_donations(parameters):
             ScanIndexForward=True,
             **({"ExclusiveStartKey": exclusive_start_key} if exclusive_start_key else {}),
         )
-    return {"items": result.get("Items", []), "nextToken": encode_token(result.get("LastEvaluatedKey"))}
+    public_fields = {
+        "donationId", "title", "sourceType", "category", "quantity", "unit", "preparedAt",
+        "collectionDeadline", "storageMethod", "safetyNotes", "allergens", "dietaryTags",
+        "location", "status", "createdAt", "updatedAt",
+    }
+    items = [{key: value for key, value in item.items() if key in public_fields} for item in result.get("Items", [])]
+    return {"items": items, "nextToken": encode_token(result.get("LastEvaluatedKey"))}
+
+
+def user_id(event):
+    context = event.get("requestContext") or {}
+    authorizer = context.get("authorizer") or {}
+    claims = authorizer.get("claims") or {}
+    return claims.get("sub")
 
 
 def handler(event, context):
     method = event.get("httpMethod")
     if method == "POST":
+        subject = user_id(event)
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         try:
             payload = json.loads(event.get("body") or "")
             donation = validate_donation(payload)
@@ -177,7 +193,7 @@ def handler(event, context):
             message = "Request body must be valid JSON" if isinstance(error, json.JSONDecodeError) else str(error)
             return response(400, {"error": {"code": "INVALID_REQUEST", "message": message}})
         now = datetime.now(timezone.utc).isoformat()
-        donation.update({"donationId": str(uuid.uuid4()), "status": "available", "statusDeadlineKey": f"available#{donation['collectionDeadline']}", "createdAt": now, "updatedAt": now})
+        donation.update({"donationId": str(uuid.uuid4()), "donorUserId": subject, "status": "available", "statusDeadlineKey": f"available#{donation['collectionDeadline']}", "createdAt": now, "updatedAt": now})
         table().put_item(Item=donation)
         return response(201, donation)
     if method == "GET":
@@ -187,8 +203,11 @@ def handler(event, context):
                 return response(200, list_donations(event.get("queryStringParameters")))
             except ValidationError as error:
                 return response(400, {"error": {"code": "INVALID_REQUEST", "message": str(error)}})
+        subject = user_id(event)
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         result = table().get_item(Key={"donationId": donation_id}).get("Item")
-        if result is None:
+        if result is None or result.get("donorUserId") != subject:
             return response(404, {"error": {"code": "NOT_FOUND", "message": "Donation not found"}})
         return response(200, result)
     return response(405, {"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method not allowed"}})

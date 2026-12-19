@@ -47,8 +47,13 @@ class DonationHandlerTests(unittest.TestCase):
             "safetyNotes": "Keep chilled",
         }
 
-    def request(self, method, body=None, donation_id=None):
-        return {"httpMethod": method, "body": json.dumps(body) if body is not None else None, "pathParameters": {"donationId": donation_id} if donation_id else {}}
+    def request(self, method, body=None, donation_id=None, subject="test-user"):
+        return {
+            "httpMethod": method,
+            "body": json.dumps(body) if body is not None else None,
+            "pathParameters": {"donationId": donation_id} if donation_id else {},
+            "requestContext": {"authorizer": {"claims": {"sub": subject}}} if subject else {},
+        }
 
     def test_create_then_get_donation(self):
         created = app.handler(self.request("POST", self.payload), None)
@@ -56,12 +61,13 @@ class DonationHandlerTests(unittest.TestCase):
         item = json.loads(created["body"])
         self.assertEqual(item["title"], "Family meal")
         self.assertEqual(item["status"], "available")
+        self.assertEqual(item["donorUserId"], "test-user")
         fetched = app.handler(self.request("GET", donation_id=item["donationId"]), None)
         self.assertEqual(fetched["statusCode"], 200)
         self.assertEqual(json.loads(fetched["body"]), item)
 
     def test_rejects_invalid_json(self):
-        result = app.handler({"httpMethod": "POST", "body": "{"}, None)
+        result = app.handler({"httpMethod": "POST", "body": "{", "requestContext": {"authorizer": {"claims": {"sub": "test-user"}}}}, None)
         self.assertEqual(result["statusCode"], 400)
 
     def test_rejects_deadline_before_preparation(self):
@@ -72,6 +78,16 @@ class DonationHandlerTests(unittest.TestCase):
 
     def test_returns_not_found_for_missing_donation(self):
         result = app.handler(self.request("GET", donation_id="missing"), None)
+        self.assertEqual(result["statusCode"], 404)
+
+    def test_requires_sign_in_to_create(self):
+        result = app.handler(self.request("POST", self.payload, subject=None), None)
+        self.assertEqual(result["statusCode"], 401)
+
+    def test_donor_cannot_read_another_users_donation(self):
+        created = app.handler(self.request("POST", self.payload), None)
+        donation_id = json.loads(created["body"])["donationId"]
+        result = app.handler(self.request("GET", donation_id=donation_id, subject="another-user"), None)
         self.assertEqual(result["statusCode"], 404)
 
     def test_json_response_supports_dynamodb_decimal_values(self):
