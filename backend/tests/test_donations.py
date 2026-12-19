@@ -37,17 +37,22 @@ class FakeTable:
         item = self.items.get(Key["donationId"])
         values = ExpressionAttributeValues
         now = values[":now"]
-        if (not item or item.get("status") != values.get(":available", values.get(":claimed"))
+        if (not item or item.get("status") != values.get(":available", "claimed")
                 or (":available" in values and item.get("collectionDeadline") <= now)
                 or (":claimant" in values and item.get("donorUserId") == values[":claimant"])
-                or (":subject" in values and item.get("donorUserId") != values[":subject"] and item.get("claimedByUserId") != values[":subject"])):
+                or (":subject" in values and item.get("donorUserId") != values[":subject"] and item.get("claimedByUserId") != values[":subject"])
+                or (":delivered" in values and (not item.get("giverPickupConfirmedAt") or not item.get("claimerPickupConfirmedAt")))):
             error = RuntimeError("Conditional check failed")
             error.response = {"Error": {"Code": "ConditionalCheckFailedException"}}
             raise error
         if ":claimant" in values:
             item.update({"status": values[":claimed"], "claimedByUserId": values[":claimant"], "claimantEmail": values[":email"], "claimType": values[":claim_type"], "claimedAt": now})
-        else:
+        elif ":delivered" in values:
             item.update({"status": values[":delivered"], "deliveredAt": now})
+        elif "giverPickupConfirmedAt" in UpdateExpression or "claimerPickupConfirmedAt" in UpdateExpression:
+            field = "giverPickupConfirmedAt" if "giverPickupConfirmedAt" in UpdateExpression else "claimerPickupConfirmedAt"
+            item.setdefault(field, now)
+            item["updatedAt"] = now
         return {"Attributes": item}
 
 
@@ -200,6 +205,36 @@ class DonationHandlerTests(unittest.TestCase):
         self.assertIn("#status = :available", self.table.update_parameters["ConditionExpression"])
         second = app.handler(claim_request, None)
         self.assertEqual(second["statusCode"], 409)
+
+    def test_pickup_is_complete_only_after_both_sides_confirm(self):
+        future = datetime.now(timezone.utc) + timedelta(hours=2)
+        self.payload["preparedAt"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        self.payload["collectionDeadline"] = future.isoformat()
+        created = app.handler(self.request("POST", self.payload, claims={"email": "giver@example.org", "email_verified": "true"}), None)
+        donation_id = json.loads(created["body"])["donationId"]
+        claim = self.request("POST", {"claimType": "individual"}, donation_id=donation_id, subject="claimer", claims={"email": "claimer@example.org", "email_verified": "true"}, resource="/donations/{donationId}/claim")
+        self.assertEqual(app.handler(claim, None)["statusCode"], 200)
+        giver_confirm = self.request("POST", {}, donation_id=donation_id, subject="test-user", resource="/donations/{donationId}/confirm-pickup")
+        first = json.loads(app.handler(giver_confirm, None)["body"])
+        self.assertEqual(first["donation"]["status"], "claimed")
+        self.assertTrue(first["donation"].get("giverPickupConfirmedAt"))
+        claimer_confirm = self.request("POST", {}, donation_id=donation_id, subject="claimer", resource="/donations/{donationId}/confirm-pickup")
+        second = json.loads(app.handler(claimer_confirm, None)["body"])
+        self.assertEqual(second["donation"]["status"], "delivered")
+        self.assertTrue(second["donation"].get("claimerPickupConfirmedAt"))
+
+    def test_local_alert_preferences_require_verified_ngo_group(self):
+        result = app.handler(self.request("PUT", {"locality": "Pune", "region": "Maharashtra", "alertsEnabled": True}, subject="ngo-user", claims={"email": "ngo@example.org", "email_verified": "true"}, resource="/ngo-notifications"), None)
+        self.assertEqual(result["statusCode"], 403)
+
+    def test_verified_ngo_can_save_local_alert_preference(self):
+        stored = []
+        fake_preferences = types.SimpleNamespace(put_item=lambda **args: stored.append(args["Item"]))
+        event = self.request("PUT", {"locality": "Pune", "region": "Maharashtra", "alertsEnabled": True}, subject="ngo-user", claims={"email": "ngo@example.org", "email_verified": "true", "cognito:groups": ["VerifiedNGOs"]}, resource="/ngo-notifications")
+        with patch.object(app, "notification_preferences_table", return_value=fake_preferences):
+            result = app.handler(event, None)
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(stored[0]["locationKey"], "maharashtra#pune")
 
 
 if __name__ == "__main__":

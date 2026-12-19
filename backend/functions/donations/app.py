@@ -117,6 +117,111 @@ def interests_table():
     return boto3.resource("dynamodb").Table(os.environ["DONATION_INTERESTS_TABLE"])
 
 
+def notification_preferences_table():
+    import boto3
+
+    return boto3.resource("dynamodb").Table(os.environ["NGO_NOTIFICATION_PREFERENCES_TABLE"])
+
+
+def send_email(recipient, subject, text_body):
+    sender = os.environ.get("NOTIFICATION_FROM_EMAIL", "").strip()
+    if not sender or not recipient:
+        return False
+    import boto3
+
+    try:
+        boto3.client("ses").send_email(
+            Source=sender,
+            Destination={"ToAddresses": [recipient]},
+            Message={"Subject": {"Data": subject}, "Body": {"Text": {"Data": text_body}}},
+        )
+        return True
+    except Exception as error:
+        print(f"Email delivery failed ({type(error).__name__}).")
+        return False
+
+
+def send_urgent_ngo_alerts(donation):
+    if not os.environ.get("NOTIFICATION_FROM_EMAIL", "").strip():
+        return
+    from boto3.dynamodb.conditions import Key
+
+    matches = notification_preferences_table().query(
+        IndexName="LocationIndex",
+        KeyConditionExpression=Key("locationKey").eq(donation["locationKey"]),
+        Limit=100,
+    ).get("Items", [])
+    rescue_url = os.environ.get("FRONTEND_URL", "http://localhost:5173").rstrip("/") + "/winter-wedding-rescue"
+    cognito = __import__("boto3").client("cognito-idp")
+    for ngo in matches:
+        if ngo.get("alertsEnabled") is not True:
+            continue
+        username = ngo.get("userName")
+        if not username:
+            continue
+        current_groups = cognito.admin_list_groups_for_user(
+            UserPoolId=os.environ["COGNITO_USER_POOL_ID"], Username=username,
+        ).get("Groups", [])
+        if not any(group.get("GroupName") == "VerifiedNGOs" for group in current_groups):
+            continue
+        send_email(
+            ngo.get("email"),
+            "Urgent wedding food available nearby",
+            f"An urgent wedding food offering is available in {donation['location']['locality']}, {donation['location']['region']}.\n\n"
+            f"{donation['title']} — {donation['quantity']} {donation['unit']}\n"
+            f"Collect by: {donation['collectionDeadline']}\n\n"
+            f"Review details and reserve it: {rescue_url}\n\nOnly a verified NGO account can claim wedding food.",
+        )
+
+
+def notify_rescue_complete(donation):
+    recipients = {donation.get("donorEmail"), donation.get("claimantEmail")}
+    recipients.discard(None)
+    recipients.discard("")
+    total = impact_summary()["completedRescues"]
+    for recipient in recipients:
+        send_email(
+            recipient,
+            "Both sides confirmed the Alora pickup",
+            f"The pickup for {donation.get('title', 'your food offering')} is confirmed complete.\n\n"
+            f"Alora has recorded {total} completed food rescues so far. Thank you for helping food reach a new table.",
+        )
+
+
+def save_ngo_notification_preference(event, subject):
+    claims = user_claims(event)
+    groups = claims.get("cognito:groups", [])
+    if isinstance(groups, str):
+        groups = [groups]
+    if "VerifiedNGOs" not in groups or claims.get("email_verified") not in (True, "true"):
+        return response(403, {"error": {"code": "NGO_NOT_VERIFIED", "message": "Only verified NGOs with a confirmed email can subscribe to local alerts."}})
+    method = event.get("httpMethod", "").upper()
+    if method == "GET":
+        from boto3.dynamodb.conditions import Key
+
+        items = notification_preferences_table().query(KeyConditionExpression=Key("userId").eq(subject)).get("Items", [])
+        return response(200, {"preferences": items})
+    try:
+        payload = json.loads(event.get("body") or "{}")
+    except json.JSONDecodeError:
+        return response(400, {"error": {"code": "INVALID_REQUEST", "message": "Enter a valid locality and region."}})
+    if not isinstance(payload, dict):
+        return response(400, {"error": {"code": "INVALID_REQUEST", "message": "Enter a valid locality and region."}})
+    locality, region = payload.get("locality"), payload.get("region")
+    enabled = payload.get("alertsEnabled")
+    if not isinstance(locality, str) or not locality.strip() or len(locality.strip()) > 100 or not isinstance(region, str) or not region.strip() or len(region.strip()) > 100 or not isinstance(enabled, bool):
+        return response(400, {"error": {"code": "INVALID_REQUEST", "message": "Enter a locality, region, and alert preference."}})
+    locality, region = locality.strip(), region.strip()
+    location_key = f"{region.casefold()}#{locality.casefold()}"
+    preference = {
+        "userId": subject, "locationKey": location_key, "locality": locality, "region": region,
+        "email": claims["email"], "userName": claims.get("cognito:username", claims["email"]),
+        "alertsEnabled": enabled, "updatedAt": datetime.now(timezone.utc).isoformat(),
+    }
+    notification_preferences_table().put_item(Item=preference)
+    return response(200, {"preference": preference, "message": "Local wedding food alert preference saved."})
+
+
 def encode_token(key):
     if not key:
         return None
@@ -367,20 +472,47 @@ def claim_donation(event, donation_id, subject):
 
 
 def complete_claim(event, donation_id, subject):
+    return confirm_pickup(event, donation_id, subject)
+
+
+def confirm_pickup(event, donation_id, subject):
     now = datetime.now(timezone.utc).isoformat()
+    claims = user_claims(event)
+    confirmed_field = "giverPickupConfirmedAt" if table().get_item(Key={"donationId": donation_id}).get("Item", {}).get("donorUserId") == subject else "claimerPickupConfirmedAt"
     try:
         result = table().update_item(
             Key={"donationId": donation_id},
-            UpdateExpression="SET #status = :delivered, statusDeadlineKey = :sort_key, updatedAt = :now, deliveredAt = :now",
-            ConditionExpression="#status = :claimed AND (donorUserId = :subject OR claimedByUserId = :subject)",
+            UpdateExpression=f"SET {confirmed_field} = if_not_exists({confirmed_field}, :now), updatedAt = :now",
+            ConditionExpression="#status = :claimed AND (donorUserId = :subject OR claimedByUserId = :subject) AND attribute_exists(claimedByUserId)",
             ExpressionAttributeNames={"#status": "status"},
-            ExpressionAttributeValues={":delivered": "delivered", ":claimed": "claimed", ":sort_key": f"delivered#{now}", ":subject": subject, ":now": now},
+            ExpressionAttributeValues={":claimed": "claimed", ":subject": subject, ":now": now},
             ReturnValues="ALL_NEW",
         )
-        return response(200, {"donation": result["Attributes"]})
+        donation = result["Attributes"]
+        if donation.get("giverPickupConfirmedAt") and donation.get("claimerPickupConfirmedAt"):
+            try:
+                completed = table().update_item(
+                    Key={"donationId": donation_id},
+                    UpdateExpression="SET #status = :delivered, statusDeadlineKey = :sort_key, updatedAt = :now, deliveredAt = :now",
+                    ConditionExpression="#status = :claimed AND attribute_exists(giverPickupConfirmedAt) AND attribute_exists(claimerPickupConfirmedAt)",
+                    ExpressionAttributeNames={"#status": "status"},
+                    ExpressionAttributeValues={":delivered": "delivered", ":claimed": "claimed", ":sort_key": f"delivered#{now}", ":now": now},
+                    ReturnValues="ALL_NEW",
+                )
+                donation = completed["Attributes"]
+            except Exception as error:
+                if getattr(error, "response", {}).get("Error", {}).get("Code") != "ConditionalCheckFailedException":
+                    raise
+                donation = table().get_item(Key={"donationId": donation_id}).get("Item", donation)
+        if donation.get("status") == "delivered":
+            notify_rescue_complete(donation)
+        return response(200, {"donation": donation, "message": "Pickup confirmation saved. The rescue is complete once both the giver and claimer confirm."})
     except Exception as error:
         from botocore.exceptions import ClientError
         if isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            existing = table().get_item(Key={"donationId": donation_id}).get("Item")
+            if existing and existing.get("status") == "delivered" and subject in {existing.get("donorUserId"), existing.get("claimedByUserId")}:
+                return response(200, {"donation": existing, "message": "Both sides have confirmed this pickup."})
             return response(409, {"error": {"code": "NOT_CLAIMED", "message": "This offering has not been claimed or you are not involved."}})
         raise
 
@@ -414,6 +546,10 @@ def handler(event, context):
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         return complete_claim(event, params.get("donationId"), subject)
+    if method == "POST" and path == "/donations/{donationId}/confirm-pickup":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
+        return confirm_pickup(event, params.get("donationId"), subject)
     if method == "POST" and path == "/ngo-applications":
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign in before applying for NGO verification."}})
@@ -440,6 +576,10 @@ def handler(event, context):
             "website": website.strip(), "status": "pending", "createdAt": now,
         }, ConditionExpression="attribute_not_exists(applicationId)")
         return response(201, {"applicationId": application_id, "status": "pending", "message": "Application submitted for manual review."})
+    if path == "/ngo-notifications" and method in {"GET", "PUT"}:
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign in is required."}})
+        return save_ngo_notification_preference(event, subject)
     if method == "POST":
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
@@ -455,6 +595,8 @@ def handler(event, context):
         if identity.get("email") and identity.get("email_verified") in (True, "true"):
             donation["donorEmail"] = identity["email"]
         table().put_item(Item=donation)
+        if donation.get("sourceType") == "wedding" and donation.get("rescuePriority") == "urgent":
+            send_urgent_ngo_alerts(donation)
         return response(201, donation)
     if method == "GET":
         donation_id = (event.get("pathParameters") or {}).get("donationId")

@@ -1,9 +1,11 @@
 import json
 import os
 import re
+import uuid
 from datetime import datetime, timezone
 
 import boto3
+from boto3.dynamodb.conditions import Attr
 from botocore.exceptions import ClientError
 
 
@@ -22,6 +24,29 @@ def response(status, payload):
 
 
 def handler(event, context):
+    method = (event.get("httpMethod") or "").upper()
+    if method == "POST" and (event.get("resource") or "") == "/subscriptions/unsubscribe":
+        try:
+            body = json.loads(event.get("body") or "{}")
+        except (TypeError, json.JSONDecodeError):
+            body = {}
+        token = body.get("token", "") if isinstance(body, dict) else ""
+        if not token or len(token) > 100:
+            return response(400, {"error": {"message": "This unsubscribe link is invalid."}})
+        matches = []
+        scan_args = {"FilterExpression": Attr("unsubscribeToken").eq(token), "Limit": 100}
+        while True:
+            result = TABLE.scan(**scan_args)
+            matches.extend(result.get("Items", []))
+            if matches or not result.get("LastEvaluatedKey"):
+                break
+            scan_args["ExclusiveStartKey"] = result["LastEvaluatedKey"]
+        if not matches:
+            return response(404, {"error": {"message": "This unsubscribe link is no longer valid."}})
+        TABLE.update_item(Key={"email": matches[0]["email"]}, UpdateExpression="SET active = :false, unsubscribedAt = :now", ExpressionAttributeValues={":false": False, ":now": datetime.now(timezone.utc).isoformat()})
+        return response(200, {"message": "You have been unsubscribed from Alora impact updates."})
+    if method != "POST" or (event.get("resource") or "") != "/subscriptions":
+        return response(405, {"error": {"message": "Method not allowed."}})
     try:
         body = json.loads(event.get("body") or "")
     except (TypeError, json.JSONDecodeError):
@@ -35,12 +60,12 @@ def handler(event, context):
         return response(400, {"error": {"message": "Please confirm that you want to join the update list."}})
     normalized = email.strip().casefold()
     try:
-        TABLE.put_item(
-            Item={"email": normalized, "consentAt": datetime.now(timezone.utc).isoformat(), "source": "impact-page"},
-            ConditionExpression="attribute_not_exists(email)",
+        now = datetime.now(timezone.utc).isoformat()
+        TABLE.update_item(
+            Key={"email": normalized},
+            UpdateExpression="SET consentAt = if_not_exists(consentAt, :now), source = :source, active = :true, unsubscribeToken = :token",
+            ExpressionAttributeValues={":now": now, ":source": "impact-page", ":true": True, ":token": str(uuid.uuid4())},
         )
-        return response(201, {"message": "You’re on Alora’s update list."})
-    except ClientError as error:
-        if error.response.get("Error", {}).get("Code") != "ConditionalCheckFailedException":
-            raise
-        return response(200, {"message": "This email is already on Alora’s update list."})
+        return response(201, {"message": "You’re on Alora’s weekly impact update list."})
+    except ClientError:
+        raise

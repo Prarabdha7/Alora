@@ -1,6 +1,29 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
 Description: Alora health, FoodShare, and Winter Post Office serverless APIs
+Parameters:
+  NotificationFromEmail:
+    Type: String
+    Default: ''
+    Description: Verified SES sender address. Leave empty to keep email sending disabled until SES is configured.
+  FrontendUrl:
+    Type: String
+    Default: http://localhost:5173
+    Description: Frontend origin used in sign-in callbacks and email links.
+  GoogleOAuthClientId:
+    Type: String
+    Default: ''
+    Description: Google OAuth web client ID. Configure after creating OAuth credentials in Google Cloud.
+  GoogleOAuthClientSecret:
+    Type: String
+    NoEcho: true
+    Default: ''
+    Description: Google OAuth client secret. Never commit this value.
+Conditions:
+  HasNotificationFromEmail: !Not [!Equals [!Ref NotificationFromEmail, '']]
+  HasGoogleOAuthCredentials: !And
+    - !Not [!Equals [!Ref GoogleOAuthClientId, '']]
+    - !Not [!Equals [!Ref GoogleOAuthClientSecret, '']]
 Globals:
   Function:
     Runtime: python3.12
@@ -10,20 +33,20 @@ Globals:
     Cors:
       AllowOrigin: "'*'"
       AllowHeaders: "'content-type,authorization'"
-      AllowMethods: "'GET,POST,OPTIONS'"
+      AllowMethods: "'GET,POST,PUT,OPTIONS'"
     GatewayResponses:
       DEFAULT_4XX:
         ResponseParameters:
           Headers:
             Access-Control-Allow-Origin: "'*'"
             Access-Control-Allow-Headers: "'content-type,authorization'"
-            Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+            Access-Control-Allow-Methods: "'GET,POST,PUT,OPTIONS'"
       DEFAULT_5XX:
         ResponseParameters:
           Headers:
             Access-Control-Allow-Origin: "'*'"
             Access-Control-Allow-Headers: "'content-type,authorization'"
-            Access-Control-Allow-Methods: "'GET,POST,OPTIONS'"
+            Access-Control-Allow-Methods: "'GET,POST,PUT,OPTIONS'"
     Auth:
       Authorizers:
         AloraCognitoAuthorizer:
@@ -57,6 +80,42 @@ Resources:
         - ALLOW_USER_SRP_AUTH
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
+  AloraUserPoolDomain:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties:
+      Domain: !Sub 'alora-${AWS::AccountId}-${AWS::Region}'
+      UserPoolId: !Ref AloraUserPool
+  GoogleIdentityProvider:
+    Type: AWS::Cognito::UserPoolIdentityProvider
+    Condition: HasGoogleOAuthCredentials
+    Properties:
+      ProviderName: Google
+      ProviderType: Google
+      UserPoolId: !Ref AloraUserPool
+      ProviderDetails:
+        client_id: !Ref GoogleOAuthClientId
+        client_secret: !Ref GoogleOAuthClientSecret
+        authorize_scopes: openid email profile
+      AttributeMapping:
+        email: email
+        name: name
+        email_verified: email_verified
+  GoogleOAuthUserPoolClient:
+    Type: AWS::Cognito::UserPoolClient
+    Condition: HasGoogleOAuthCredentials
+    DependsOn: GoogleIdentityProvider
+    Properties:
+      UserPoolId: !Ref AloraUserPool
+      ClientName: alora-google-web
+      GenerateSecret: false
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email, profile]
+      SupportedIdentityProviders: [COGNITO, Google]
+      CallbackURLs:
+        - !Sub '${FrontendUrl}/oauth/callback'
+      LogoutURLs:
+        - !Ref FrontendUrl
   VerifiedNGOs:
     Type: AWS::Cognito::UserPoolGroup
     Properties:
@@ -202,6 +261,34 @@ Resources:
           KeyType: HASH
       SSESpecification:
         SSEEnabled: true
+  NGONotificationPreferencesTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - AttributeName: userId
+          AttributeType: S
+        - AttributeName: locationKey
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userId
+          KeyType: HASH
+        - AttributeName: locationKey
+          KeyType: RANGE
+      GlobalSecondaryIndexes:
+        - IndexName: LocationIndex
+          KeySchema:
+            - AttributeName: locationKey
+              KeyType: HASH
+            - AttributeName: userId
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
   PostOfficeApi:
     Type: AWS::Serverless::Api
     Properties:
@@ -209,7 +296,7 @@ Resources:
       Cors:
         AllowOrigin: "'*'"
         AllowHeaders: "'content-type,authorization'"
-        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowMethods: "'GET,POST,PUT,OPTIONS'"
   PostOfficeFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -286,6 +373,10 @@ Resources:
           DONATIONS_TABLE: !Ref DonationsTable
           DONATION_INTERESTS_TABLE: !Ref DonationInterestsTable
           NGO_APPLICATIONS_TABLE: !Ref NGOApplicationsTable
+          NGO_NOTIFICATION_PREFERENCES_TABLE: !Ref NGONotificationPreferencesTable
+          NOTIFICATION_FROM_EMAIL: !Ref NotificationFromEmail
+          FRONTEND_URL: !Ref FrontendUrl
+          COGNITO_USER_POOL_ID: !Ref AloraUserPool
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref DonationsTable
@@ -293,6 +384,16 @@ Resources:
             TableName: !Ref DonationInterestsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref NGOApplicationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NGONotificationPreferencesTable
+        - Statement:
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: '*'
+        - Statement:
+            - Effect: Allow
+              Action: cognito-idp:AdminListGroupsForUser
+              Resource: !GetAtt AloraUserPool.Arn
       Events:
         CreateDonation:
           Type: Api
@@ -360,11 +461,32 @@ Resources:
             Method: post
             Auth:
               Authorizer: AloraCognitoAuthorizer
+        ConfirmPickup:
+          Type: Api
+          Properties:
+            Path: /donations/{donationId}/confirm-pickup
+            Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
         ApplyForNGOVerification:
           Type: Api
           Properties:
             Path: /ngo-applications
             Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        GetNGONotificationPreferences:
+          Type: Api
+          Properties:
+            Path: /ngo-notifications
+            Method: get
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        SaveNGONotificationPreferences:
+          Type: Api
+          Properties:
+            Path: /ngo-notifications
+            Method: put
             Auth:
               Authorizer: AloraCognitoAuthorizer
   SubscriptionRestApi:
@@ -388,6 +510,7 @@ Resources:
       Environment:
         Variables:
           SUBSCRIPTIONS_TABLE: !Ref SubscriptionsTable
+          NOTIFICATION_FROM_EMAIL: !Ref NotificationFromEmail
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref SubscriptionsTable
@@ -398,6 +521,38 @@ Resources:
             RestApiId: !Ref SubscriptionRestApi
             Path: /subscriptions
             Method: post
+        Unsubscribe:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SubscriptionRestApi
+            Path: /subscriptions/unsubscribe
+            Method: post
+  WeeklyImpactDigestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/functions/impact_digest/
+      Handler: app.handler
+      Timeout: 60
+      Environment:
+        Variables:
+          DONATIONS_TABLE: !Ref DonationsTable
+          SUBSCRIPTIONS_TABLE: !Ref SubscriptionsTable
+          NOTIFICATION_FROM_EMAIL: !Ref NotificationFromEmail
+          UNSUBSCRIBE_URL: !Sub ${FrontendUrl}/unsubscribe
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref DonationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SubscriptionsTable
+        - Statement:
+            - Effect: Allow
+              Action: ses:SendEmail
+              Resource: '*'
+      Events:
+        WeeklyDigest:
+          Type: Schedule
+          Properties:
+            Schedule: rate(7 days)
 Outputs:
   DonationsTableName:
     Description: Shared FoodShare donation records
@@ -408,12 +563,31 @@ Outputs:
   NgoApplicationsTableName:
     Description: Private pending NGO verification applications
     Value: !Ref NGOApplicationsTable
+  NgoNotificationPreferencesTableName:
+    Description: Encrypted verified NGO local email alert preferences
+    Value: !Ref NGONotificationPreferencesTable
   ImpactApi:
     Description: Verified impact counts endpoint URL
     Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/impact
   NgoApplicationsApi:
     Description: NGO verification applications API
     Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/ngo-applications
+  NgoNotificationsApi:
+    Description: Verified NGO local alert preferences endpoint
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/ngo-notifications
+  CognitoDomain:
+    Description: Cognito hosted sign-in domain for Google federation
+    Value: !Sub https://alora-${AWS::AccountId}-${AWS::Region}.auth.${AWS::Region}.amazoncognito.com
+  GoogleOAuthCallback:
+    Description: Google OAuth callback URI to register in Google Cloud
+    Value: !Sub https://alora-${AWS::AccountId}-${AWS::Region}.auth.${AWS::Region}.amazoncognito.com/oauth2/idpresponse
+  CognitoOAuthClientId:
+    Condition: HasGoogleOAuthCredentials
+    Description: Google-enabled Cognito app client ID; present only when Google credentials are configured
+    Value: !Ref GoogleOAuthUserPoolClient
+  EmailSendingConfigured:
+    Description: Whether a sender address was supplied to the email delivery functions
+    Value: !If [HasNotificationFromEmail, 'true', 'false']
   SubscriptionsApi:
     Description: Email signup endpoint URL
     Value: !Sub https://${SubscriptionRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/subscriptions
