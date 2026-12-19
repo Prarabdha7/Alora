@@ -46,7 +46,10 @@ def run_aws(operation, payload):
             else:
                 print(detail or "AWS returned an error without details.")
             sys.exit(1)
-        return json.loads(result.stdout)
+        # Cognito confirmation operations succeed with an empty response body.
+        # Treat that as a successful no-content response instead of parsing it as JSON.
+        output = result.stdout.strip()
+        return json.loads(output) if output else {}
     finally:
         path.unlink(missing_ok=True)
 
