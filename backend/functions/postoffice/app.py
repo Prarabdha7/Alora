@@ -14,7 +14,7 @@ CATEGORIES = {"help", "kind", "letter", "wish", "thanks"}
 HEADERS = {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Headers": "content-type",
+    "Access-Control-Allow-Headers": "content-type,authorization",
     "Access-Control-Allow-Methods": "GET,POST,OPTIONS",
 }
 
@@ -62,7 +62,7 @@ def handler(event, context):
     query = event.get("queryStringParameters") or {}
 
     if method == "GET" and resource == "/notes":
-        return list_notes(query.get("category"), query.get("viewerId"))
+        return list_notes(query.get("category"))
     if method == "POST" and resource == "/notes":
         return create_note(event)
     if method == "POST" and resource == "/notes/{id}/likes":
@@ -72,7 +72,12 @@ def handler(event, context):
     return response(404, {"error": {"code": "not_found", "message": "That Post Office route was not found."}})
 
 
-def list_notes(category, viewer_id):
+def user_id(event):
+    claims = ((event.get("requestContext") or {}).get("authorizer") or {}).get("claims") or {}
+    return claims.get("sub")
+
+
+def list_notes(category):
     if category and (not isinstance(category, str) or category not in CATEGORIES):
         return response(400, {"error": {"code": "invalid_category", "message": "Choose a valid note category."}})
     args = {
@@ -84,10 +89,12 @@ def list_notes(category, viewer_id):
     if category:
         args["FilterExpression"] = Attr("category").eq(category)
     result = TABLE.query(**args)
-    return response(200, {"notes": [public_note(item, viewer_id) for item in result.get("Items", [])]})
+    return response(200, {"notes": [public_note(item) for item in result.get("Items", [])]})
 
 
 def create_note(event):
+    if not user_id(event):
+        return response(401, {"error": {"code": "unauthorized", "message": "Sign in to post a note."}})
     body = parse_body(event)
     if body is None:
         return response(400, {"error": {"code": "invalid_json", "message": "The note could not be read."}})
@@ -118,12 +125,9 @@ def create_note(event):
 
 
 def like_note(note_id, event):
-    body = parse_body(event)
-    viewer_id = body.get("viewerId") if isinstance(body, dict) else None
-    try:
-        viewer_id = str(uuid.UUID(viewer_id))
-    except (ValueError, TypeError, AttributeError):
-        return response(400, {"error": {"code": "invalid_viewer", "message": "A valid browser ID is required."}})
+    viewer_id = user_id(event)
+    if not viewer_id:
+        return response(401, {"error": {"code": "unauthorized", "message": "Sign in to like a note."}})
     try:
         result = TABLE.update_item(
             Key={"id": note_id},
@@ -144,6 +148,8 @@ def like_note(note_id, event):
 
 
 def add_reply(note_id, event):
+    if not user_id(event):
+        return response(401, {"error": {"code": "unauthorized", "message": "Sign in to reply to a note."}})
     body = parse_body(event)
     if body is None:
         return response(400, {"error": {"code": "invalid_json", "message": "The reply could not be read."}})

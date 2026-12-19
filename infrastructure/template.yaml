@@ -75,6 +75,10 @@ Resources:
           AttributeType: S
         - AttributeName: statusDeadlineKey
           AttributeType: S
+        - AttributeName: donorUserId
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
       KeySchema:
         - AttributeName: donationId
           KeyType: HASH
@@ -95,6 +99,48 @@ Resources:
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
+        - IndexName: DonorCreatedAtIndex
+          KeySchema:
+            - AttributeName: donorUserId
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+  DonationInterestsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DeletionProtectionEnabled: true
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: donationId
+          AttributeType: S
+        - AttributeName: requesterUserId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: donationId
+          KeyType: HASH
+        - AttributeName: requesterUserId
+          KeyType: RANGE
+      SSESpecification:
+        SSEEnabled: true
+  SubscriptionsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      DeletionProtectionEnabled: true
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: email
+          AttributeType: S
+      KeySchema:
+        - AttributeName: email
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
   PostOfficeTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -155,18 +201,24 @@ Resources:
             RestApiId: !Ref PostOfficeApi
             Path: /notes
             Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
         LikeNote:
           Type: Api
           Properties:
             RestApiId: !Ref PostOfficeApi
             Path: /notes/{id}/likes
             Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
         ReplyToNote:
           Type: Api
           Properties:
             RestApiId: !Ref PostOfficeApi
             Path: /notes/{id}/replies
             Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -187,9 +239,12 @@ Resources:
       Environment:
         Variables:
           DONATIONS_TABLE: !Ref DonationsTable
+          DONATION_INTERESTS_TABLE: !Ref DonationInterestsTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref DonationsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DonationInterestsTable
       Events:
         CreateDonation:
           Type: Api
@@ -210,7 +265,62 @@ Resources:
             Method: get
             Auth:
               Authorizer: AloraCognitoAuthorizer
+        ListMyDonations:
+          Type: Api
+          Properties:
+            Path: /donations/mine
+            Method: get
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        CreateDonationInterest:
+          Type: Api
+          Properties:
+            Path: /donations/{donationId}/interests
+            Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        ListDonationInterests:
+          Type: Api
+          Properties:
+            Path: /donations/{donationId}/interests
+            Method: get
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+  SubscriptionRestApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: Prod
+      Cors:
+        AllowOrigin: "'*'"
+        AllowHeaders: "'content-type,authorization'"
+        AllowMethods: "'GET,POST,OPTIONS'"
+      MethodSettings:
+        - ResourcePath: /subscriptions/POST
+          HttpMethod: POST
+          ThrottlingRateLimit: 2
+          ThrottlingBurstLimit: 5
+  SubscriptionsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/functions/subscriptions/
+      Handler: app.handler
+      Environment:
+        Variables:
+          SUBSCRIPTIONS_TABLE: !Ref SubscriptionsTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SubscriptionsTable
+      Events:
+        Subscribe:
+          Type: Api
+          Properties:
+            RestApiId: !Ref SubscriptionRestApi
+            Path: /subscriptions
+            Method: post
 Outputs:
+  SubscriptionsApi:
+    Description: Email signup endpoint URL
+    Value: !Sub https://${SubscriptionRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/subscriptions
   PostOfficeApiUrl:
     Description: Post Office API URL
     Value: !Sub https://${PostOfficeApi}.execute-api.${AWS::Region}.amazonaws.com/Prod

@@ -26,6 +26,11 @@ const region = import.meta.env.VITE_COGNITO_REGION || ''
 
 export const donationsApiEnabled = Boolean(apiBase)
 
+async function apiRequest<T>(url: string, idToken: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', Authorization: idToken, ...init?.headers } })
+  return readResponse<T>(response)
+}
+
 async function readResponse<T>(response: Response): Promise<T> {
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
@@ -59,6 +64,24 @@ export async function createDonation(draft: DonationDraft, idToken: string): Pro
     body: JSON.stringify(draft),
   })
   return readResponse<Donation>(response)
+}
+
+export async function fetchMyDonations(idToken: string): Promise<Donation[]> {
+  const data = await apiRequest<{ items: Donation[] }>(`${apiBase}/mine`, idToken)
+  return data.items
+}
+
+export async function expressDonationInterest(donationId: string, idToken: string): Promise<string> {
+  const data = await apiRequest<{ message: string }>(`${apiBase}/${encodeURIComponent(donationId)}/interests`, idToken, {
+    method: 'POST', body: JSON.stringify({ shareEmail: true }),
+  })
+  return data.message
+}
+
+export type DonationInterest = { requesterEmail: string; requestedAt: string }
+export async function fetchDonationInterests(donationId: string, idToken: string): Promise<DonationInterest[]> {
+  const data = await apiRequest<{ interests: DonationInterest[] }>(`${apiBase}/${encodeURIComponent(donationId)}/interests`, idToken)
+  return data.interests
 }
 
 export async function signIn(email: string, password: string): Promise<string> {

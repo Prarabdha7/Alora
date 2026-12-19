@@ -14,23 +14,12 @@ type NotePayload = Pick<PostOfficeNote, 'category' | 'message' | 'author'>
 const apiBase = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/$/, '')
 export const postOfficeApiEnabled = Boolean(apiBase)
 
-export function getPostOfficeVisitorId() {
-  const key = 'alora-postoffice-visitor'
-  try {
-    const saved = window.localStorage.getItem(key)
-    if (saved) return saved
-    const id = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    window.localStorage.setItem(key, id)
-    return id
-  } catch {
-    return `${Date.now()}-${Math.random().toString(36).slice(2)}`
-  }
-}
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, idToken?: string): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  if (idToken) headers.Authorization = idToken
   const response = await fetch(`${apiBase}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...init?.headers },
+    headers: { ...headers, ...init?.headers },
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) {
@@ -39,28 +28,29 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return data as T
 }
 
-export async function fetchPostOfficeNotes(viewerId: string, category?: string) {
-  const query = new URLSearchParams({ viewerId })
+export async function fetchPostOfficeNotes(category?: string) {
+  const query = new URLSearchParams()
   if (category && category !== 'all') query.set('category', category)
-  const data = await request<{ notes: PostOfficeNote[] }>(`/notes?${query.toString()}`)
+  const suffix = query.size ? `?${query.toString()}` : ''
+  const data = await request<{ notes: PostOfficeNote[] }>(`/notes${suffix}`)
   return data.notes
 }
 
-export async function createPostOfficeNote(note: NotePayload) {
-  const data = await request<{ note: PostOfficeNote }>('/notes', { method: 'POST', body: JSON.stringify(note) })
+export async function createPostOfficeNote(note: NotePayload, idToken: string) {
+  const data = await request<{ note: PostOfficeNote }>('/notes', { method: 'POST', body: JSON.stringify(note) }, idToken)
   return data.note
 }
 
-export async function likePostOfficeNote(noteId: string, viewerId: string) {
+export async function likePostOfficeNote(noteId: string, idToken: string) {
   const data = await request<{ note: PostOfficeNote }>(`/notes/${encodeURIComponent(noteId)}/likes`, {
-    method: 'POST', body: JSON.stringify({ viewerId }),
-  })
+    method: 'POST', body: JSON.stringify({}),
+  }, idToken)
   return data.note
 }
 
-export async function replyToPostOfficeNote(noteId: string, author: string, message: string) {
+export async function replyToPostOfficeNote(noteId: string, author: string, message: string, idToken: string) {
   const data = await request<{ note: PostOfficeNote }>(`/notes/${encodeURIComponent(noteId)}/replies`, {
     method: 'POST', body: JSON.stringify({ author, message }),
-  })
+  }, idToken)
   return data.note
 }

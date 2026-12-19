@@ -107,6 +107,12 @@ def table():
     return boto3.resource("dynamodb").Table(os.environ["DONATIONS_TABLE"])
 
 
+def interests_table():
+    import boto3
+
+    return boto3.resource("dynamodb").Table(os.environ["DONATION_INTERESTS_TABLE"])
+
+
 def encode_token(key):
     if not key:
         return None
@@ -185,10 +191,82 @@ def user_id(event):
     return claims.get("sub")
 
 
+def user_claims(event):
+    return (((event.get("requestContext") or {}).get("authorizer") or {}).get("claims") or {})
+
+
+def list_my_donations(subject):
+    from boto3.dynamodb.conditions import Key
+
+    result = table().query(
+        IndexName="DonorCreatedAtIndex",
+        KeyConditionExpression=Key("donorUserId").eq(subject),
+        ScanIndexForward=False,
+        Limit=100,
+    )
+    return {"items": result.get("Items", [])}
+
+
+def donation_interests(donation_id, subject):
+    donation = table().get_item(Key={"donationId": donation_id}).get("Item")
+    if not donation or donation.get("donorUserId") != subject:
+        return response(404, {"error": {"code": "NOT_FOUND", "message": "Offering not found"}})
+    from boto3.dynamodb.conditions import Key
+
+    result = interests_table().query(
+        KeyConditionExpression=Key("donationId").eq(donation_id),
+        ProjectionExpression="requesterEmail, requestedAt",
+        Limit=100,
+    )
+    return response(200, {"interests": result.get("Items", [])})
+
+
+def create_interest(event, donation_id, subject):
+    try:
+        payload = json.loads(event.get("body") or "")
+    except json.JSONDecodeError:
+        return response(400, {"error": {"code": "INVALID_REQUEST", "message": "Request body must be valid JSON"}})
+    claims = user_claims(event)
+    email = claims.get("email")
+    if payload != {"shareEmail": True} or not email or claims.get("email_verified") not in (True, "true"):
+        return response(400, {"error": {"code": "CONSENT_REQUIRED", "message": "A confirmed account and explicit email sharing consent are required."}})
+    donation = table().get_item(Key={"donationId": donation_id}).get("Item")
+    if not donation or donation.get("status") != "available":
+        return response(404, {"error": {"code": "NOT_AVAILABLE", "message": "This offering is no longer available."}})
+    if donation.get("donorUserId") == subject:
+        return response(400, {"error": {"code": "OWN_OFFERING", "message": "You cannot request your own offering."}})
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        interests_table().put_item(
+            Item={"donationId": donation_id, "requesterUserId": subject, "requesterEmail": email, "requestedAt": now},
+            ConditionExpression="attribute_not_exists(donationId) AND attribute_not_exists(requesterUserId)",
+        )
+        return response(201, {"message": "Your interest was shared with the offering owner."})
+    except Exception as error:
+        from botocore.exceptions import ClientError
+        if isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return response(200, {"message": "Your interest was already shared with the offering owner."})
+        raise
+
+
 def handler(event, context):
     method = event.get("httpMethod")
+    path = event.get("resource") or ""
+    params = event.get("pathParameters") or {}
+    subject = user_id(event)
+    if method == "GET" and path == "/donations/mine":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
+        return response(200, list_my_donations(subject))
+    if method == "POST" and path == "/donations/{donationId}/interests":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
+        return create_interest(event, params.get("donationId"), subject)
+    if method == "GET" and path == "/donations/{donationId}/interests":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
+        return donation_interests(params.get("donationId"), subject)
     if method == "POST":
-        subject = user_id(event)
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         try:
@@ -208,7 +286,6 @@ def handler(event, context):
                 return response(200, list_donations(event.get("queryStringParameters")))
             except ValidationError as error:
                 return response(400, {"error": {"code": "INVALID_REQUEST", "message": str(error)}})
-        subject = user_id(event)
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         result = table().get_item(Key={"donationId": donation_id}).get("Item")
