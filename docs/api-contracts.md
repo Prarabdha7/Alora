@@ -14,6 +14,8 @@ The DynamoDB item stores the validated fields plus `locationKey` (normalized reg
 
 `GET /donations/{donationId}` returns `200` for an existing donation and `404` when it does not exist. Invalid input returns `400` with the standard error shape. The initial slice has no authentication or assignment flow and must not be used for real donor data. It stores no donor contact details or precise addresses. Discovery, acceptance, moderation, and delivery tracking remain future work.
 
+`GET /donations` lists records by `status` (default `available`) ordered by collection deadline. Optional `region` and `locality` must be supplied together to scope results to a location. `limit` defaults to 25 and has a maximum of 100. A `nextToken` from a previous response can be supplied to continue pagination. Results use DynamoDB indexes; the endpoint does not scan the table.
+
 ## PostOffice attachment contract
 
 FoodShare may later submit an optional message attachment containing `messageText` and `identityMode` (`anonymous`, `person`, or `organization`). A revealed identity should use a stable profile reference and display label, not raw contact information. PostOffice owns message storage, mailbox, and moderation behavior. Confirm this proposed contract with both module owners before implementation.

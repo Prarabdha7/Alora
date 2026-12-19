@@ -73,6 +73,11 @@ Resources:
           Properties:
             Path: /donations
             Method: post
+        ListDonations:
+          Type: Api
+          Properties:
+            Path: /donations
+            Method: get
         GetDonation:
           Type: Api
           Properties:

@@ -14,12 +14,18 @@ SPEC.loader.exec_module(app)
 class FakeTable:
     def __init__(self):
         self.items = {}
+        self.query_result = {"Items": []}
+        self.query_parameters = None
 
     def put_item(self, Item):
         self.items[Item["donationId"]] = Item
 
     def get_item(self, Key):
         return {"Item": self.items[Key["donationId"]]} if Key["donationId"] in self.items else {}
+
+    def query(self, **parameters):
+        self.query_parameters = parameters
+        return self.query_result
 
 
 class DonationHandlerTests(unittest.TestCase):
@@ -82,6 +88,28 @@ class DonationHandlerTests(unittest.TestCase):
         self.payload["quantity"] = 1.5
         donation = app.validate_donation(self.payload)
         self.assertEqual(donation["quantity"], Decimal("1.5"))
+
+    def test_lists_by_status_index_by_default(self):
+        result = app.handler({"httpMethod": "GET", "queryStringParameters": None}, None)
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(self.table.query_parameters["IndexName"], "StatusDeadlineIndex")
+        self.assertEqual(self.table.query_parameters["ExpressionAttributeValues"], {":status": "available"})
+
+    def test_lists_by_location_and_status_index(self):
+        result = app.handler({"httpMethod": "GET", "queryStringParameters": {"region": "Maharashtra", "locality": "Pune", "status": "available"}}, None)
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(self.table.query_parameters["IndexName"], "LocationStatusDeadlineIndex")
+        self.assertEqual(self.table.query_parameters["ExpressionAttributeValues"], {":location": "maharashtra#pune", ":prefix": "available#"})
+
+    def test_rejects_incomplete_location_filter(self):
+        result = app.handler({"httpMethod": "GET", "queryStringParameters": {"region": "Maharashtra"}}, None)
+        self.assertEqual(result["statusCode"], 400)
+
+    def test_returns_pagination_token(self):
+        self.table.query_result = {"Items": [], "LastEvaluatedKey": {"donationId": "next"}}
+        result = app.handler({"httpMethod": "GET", "queryStringParameters": None}, None)
+        body = json.loads(result["body"])
+        self.assertEqual(app.decode_token(body["nextToken"]), {"donationId": "next"})
 
 
 if __name__ == "__main__":

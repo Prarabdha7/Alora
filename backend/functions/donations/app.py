@@ -1,3 +1,4 @@
+import base64
 import json
 import math
 import os
@@ -9,6 +10,7 @@ from decimal import Decimal
 SOURCE_TYPES = {"restaurant", "household", "wedding", "event", "caterer", "other"}
 UNITS = {"servings", "kg", "items", "boxes"}
 STORAGE_METHODS = {"ambient", "chilled", "frozen", "insulated", "other"}
+STATUSES = {"available", "claimed", "collected", "delivered", "cancelled"}
 
 
 class ValidationError(ValueError):
@@ -100,6 +102,71 @@ def table():
     return boto3.resource("dynamodb").Table(os.environ["DONATIONS_TABLE"])
 
 
+def encode_token(key):
+    if not key:
+        return None
+    raw = json.dumps(key, default=lambda value: float(value) if isinstance(value, Decimal) else str(value)).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_token(token):
+    if token is None:
+        return None
+    if not isinstance(token, str) or len(token) > 4096:
+        raise ValidationError("nextToken is invalid")
+    try:
+        raw = base64.urlsafe_b64decode(token + "=" * (-len(token) % 4))
+        key = json.loads(raw)
+    except (ValueError, json.JSONDecodeError) as error:
+        raise ValidationError("nextToken is invalid") from error
+    if not isinstance(key, dict) or not key or any(not isinstance(value, (str, int, float)) for value in key.values()):
+        raise ValidationError("nextToken is invalid")
+    return key
+
+
+def list_donations(parameters):
+    parameters = parameters or {}
+    status = parameters.get("status", "available")
+    if status not in STATUSES:
+        raise ValidationError("status is not supported")
+    region = parameters.get("region")
+    locality = parameters.get("locality")
+    if bool(region) != bool(locality):
+        raise ValidationError("region and locality must be provided together")
+    if region and (len(region) > 100 or len(locality) > 100):
+        raise ValidationError("region and locality must be at most 100 characters")
+    limit_value = parameters.get("limit", "25")
+    try:
+        limit = int(limit_value)
+    except (ValueError, TypeError) as error:
+        raise ValidationError("limit must be an integer between 1 and 100") from error
+    if not 1 <= limit <= 100:
+        raise ValidationError("limit must be an integer between 1 and 100")
+    exclusive_start_key = decode_token(parameters.get("nextToken"))
+    if region:
+        location_key = f"{region.strip().casefold()}#{locality.strip().casefold()}"
+        result = table().query(
+            IndexName="LocationStatusDeadlineIndex",
+            KeyConditionExpression="#location = :location AND begins_with(#statusDeadline, :prefix)",
+            ExpressionAttributeNames={"#location": "locationKey", "#statusDeadline": "statusDeadlineKey"},
+            ExpressionAttributeValues={":location": location_key, ":prefix": f"{status}#"},
+            Limit=limit,
+            ScanIndexForward=True,
+            **({"ExclusiveStartKey": exclusive_start_key} if exclusive_start_key else {}),
+        )
+    else:
+        result = table().query(
+            IndexName="StatusDeadlineIndex",
+            KeyConditionExpression="#status = :status",
+            ExpressionAttributeNames={"#status": "status"},
+            ExpressionAttributeValues={":status": status},
+            Limit=limit,
+            ScanIndexForward=True,
+            **({"ExclusiveStartKey": exclusive_start_key} if exclusive_start_key else {}),
+        )
+    return {"items": result.get("Items", []), "nextToken": encode_token(result.get("LastEvaluatedKey"))}
+
+
 def handler(event, context):
     method = event.get("httpMethod")
     if method == "POST":
@@ -116,7 +183,10 @@ def handler(event, context):
     if method == "GET":
         donation_id = (event.get("pathParameters") or {}).get("donationId")
         if not donation_id:
-            return response(400, {"error": {"code": "INVALID_REQUEST", "message": "donationId is required"}})
+            try:
+                return response(200, list_donations(event.get("queryStringParameters")))
+            except ValidationError as error:
+                return response(400, {"error": {"code": "INVALID_REQUEST", "message": str(error)}})
         result = table().get_item(Key={"donationId": donation_id}).get("Item")
         if result is None:
             return response(404, {"error": {"code": "NOT_FOUND", "message": "Donation not found"}})
