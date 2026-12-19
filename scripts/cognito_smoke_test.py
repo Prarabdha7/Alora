@@ -1,9 +1,12 @@
 import getpass
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 
 REGION = "ap-southeast-2"
@@ -12,12 +15,40 @@ API_URL = "https://9b3ravvx18.execute-api.ap-southeast-2.amazonaws.com/Prod/dona
 
 
 def run_aws(operation, payload):
-    command = ["aws", "cognito-idp", operation, "--region", REGION, "--cli-input-json", "file:///dev/stdin"]
-    result = subprocess.run(command, input=json.dumps(payload), text=True, capture_output=True)
-    if result.returncode:
-        print("AWS CLI request failed. Check that `aws login` is active and try again.")
-        sys.exit(1)
-    return json.loads(result.stdout)
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", encoding="utf-8", delete=False) as handle:
+        path = Path(handle.name)
+        os.chmod(path, 0o600)
+        json.dump(payload, handle)
+    try:
+        command = ["aws", "cognito-idp", operation, "--region", REGION, "--cli-input-json", f"file://{path}"]
+        result = subprocess.run(command, text=True, capture_output=True)
+        if result.returncode:
+            detail = result.stderr.strip()
+            private_values = []
+
+            def collect_private_values(value):
+                if isinstance(value, dict):
+                    for key, item in value.items():
+                        if key.lower() in {"username", "email", "password", "confirmationcode"} and isinstance(item, str):
+                            private_values.append(item)
+                        else:
+                            collect_private_values(item)
+                elif isinstance(value, list):
+                    for item in value:
+                        collect_private_values(item)
+
+            collect_private_values(payload)
+            for private_value in private_values:
+                detail = detail.replace(private_value, "[hidden]")
+            print("AWS CLI request failed.")
+            if "Unable to locate credentials" in detail or "ExpiredToken" in detail:
+                print("Your AWS CLI session may have expired. Run `aws login` and try again.")
+            else:
+                print(detail or "AWS returned an error without details.")
+            sys.exit(1)
+        return json.loads(result.stdout)
+    finally:
+        path.unlink(missing_ok=True)
 
 
 def request(method, token=None, body=None):
