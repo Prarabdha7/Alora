@@ -7,6 +7,18 @@ Globals:
     Timeout: 5
     MemorySize: 128
 Resources:
+  DonationsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: donationId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: donationId
+          KeyType: HASH
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -17,6 +29,29 @@ Resources:
           Type: Api
           Properties:
             Path: /health
+            Method: get
+  DonationsFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/functions/donations/
+      Handler: app.handler
+      Timeout: 15
+      Environment:
+        Variables:
+          DONATIONS_TABLE: !Ref DonationsTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref DonationsTable
+      Events:
+        CreateDonation:
+          Type: Api
+          Properties:
+            Path: /donations
+            Method: post
+        GetDonation:
+          Type: Api
+          Properties:
+            Path: /donations/{donationId}
             Method: get
 Outputs:
   HealthApi:

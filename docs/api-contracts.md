@@ -6,9 +6,11 @@ Base path: `/`. JSON responses use `Content-Type: application/json`. Errors shou
 
 `GET /health` returns `200 { "status": "ok", "service": "alora-api" }`. It reports service availability only and contains no impact claims.
 
-## Future FoodShare integration
+## FoodShare donations
 
-Donation endpoints are not implemented yet. Proposed records should include an opaque donation ID, source type, food category, quantity and unit, prepared-at time, collection deadline, storage/safety notes, and location reference. Validate required fields, timestamps, supported units, and caller permissions on the server. Never expose donor contact details through discovery responses.
+`POST /donations` creates a donation and returns `201` with a generated `donationId`, `status: "available"`, and `createdAt`. Required fields are `title`, `sourceType`, `category`, positive numeric `quantity`, `unit`, timezone-aware ISO 8601 `preparedAt` and `collectionDeadline`, and `location` containing only `locality` and `region`. Supported source types: `restaurant`, `household`, `wedding`, `event`, `caterer`, and `other`. Supported units: `servings`, `kg`, `items`, and `boxes`. Optional `safetyNotes` is limited to 1000 characters. Collection deadline must be later than preparation time.
+
+`GET /donations/{donationId}` returns `200` for an existing donation and `404` when it does not exist. Invalid input returns `400` with the standard error shape. The initial slice has no authentication or assignment flow and must not be used for real donor data. It stores no donor contact details or precise addresses. Discovery, acceptance, moderation, and delivery tracking remain future work.
 
 ## PostOffice attachment contract
 
