@@ -36,6 +36,7 @@ class DonationHandlerTests(unittest.TestCase):
             "unit": "servings",
             "preparedAt": "2026-12-19T10:00:00+05:30",
             "collectionDeadline": "2026-12-19T13:00:00+05:30",
+            "storageMethod": "chilled",
             "location": {"locality": "Pune", "region": "Maharashtra"},
             "safetyNotes": "Keep chilled",
         }
@@ -70,6 +71,17 @@ class DonationHandlerTests(unittest.TestCase):
     def test_json_response_supports_dynamodb_decimal_values(self):
         result = app.response(200, {"quantity": Decimal("12.5")})
         self.assertEqual(json.loads(result["body"]), {"quantity": 12.5})
+
+    def test_normalizes_location_and_adds_discovery_keys(self):
+        donation = app.validate_donation(self.payload)
+        self.assertEqual(donation["locationKey"], "maharashtra#pune")
+        self.assertEqual(donation["storageMethod"], "chilled")
+        self.assertEqual(donation["quantity"], Decimal("12"))
+
+    def test_accepts_fractional_quantity_as_dynamodb_decimal(self):
+        self.payload["quantity"] = 1.5
+        donation = app.validate_donation(self.payload)
+        self.assertEqual(donation["quantity"], Decimal("1.5"))
 
 
 if __name__ == "__main__":

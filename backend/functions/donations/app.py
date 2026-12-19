@@ -8,6 +8,7 @@ from decimal import Decimal
 
 SOURCE_TYPES = {"restaurant", "household", "wedding", "event", "caterer", "other"}
 UNITS = {"servings", "kg", "items", "boxes"}
+STORAGE_METHODS = {"ambient", "chilled", "frozen", "insulated", "other"}
 
 
 class ValidationError(ValueError):
@@ -29,7 +30,7 @@ def parse_time(value, field):
 def validate_donation(payload):
     if not isinstance(payload, dict):
         raise ValidationError("Request body must be a JSON object")
-    required = {"title", "sourceType", "category", "quantity", "unit", "preparedAt", "collectionDeadline", "location"}
+    required = {"title", "sourceType", "category", "quantity", "unit", "preparedAt", "collectionDeadline", "storageMethod", "location"}
     missing = sorted(required - payload.keys())
     if missing:
         raise ValidationError(f"Missing required fields: {', '.join(missing)}")
@@ -41,6 +42,8 @@ def validate_donation(payload):
         raise ValidationError("sourceType is not supported")
     if not isinstance(payload["unit"], str) or payload["unit"] not in UNITS:
         raise ValidationError("unit is not supported")
+    if not isinstance(payload["storageMethod"], str) or payload["storageMethod"] not in STORAGE_METHODS:
+        raise ValidationError("storageMethod is not supported")
     quantity = payload["quantity"]
     if isinstance(quantity, bool) or not isinstance(quantity, (int, float)) or not math.isfinite(quantity) or quantity <= 0:
         raise ValidationError("quantity must be a positive number")
@@ -58,16 +61,28 @@ def validate_donation(payload):
     safety_notes = payload.get("safetyNotes", "")
     if not isinstance(safety_notes, str) or len(safety_notes) > 1000:
         raise ValidationError("safetyNotes must be a string of at most 1000 characters")
+    allergens = payload.get("allergens", [])
+    if not isinstance(allergens, list) or len(allergens) > 30 or any(not isinstance(item, str) or not item.strip() or len(item) > 80 for item in allergens):
+        raise ValidationError("allergens must be a list of at most 30 non-empty strings")
+    dietary_tags = payload.get("dietaryTags", [])
+    if not isinstance(dietary_tags, list) or len(dietary_tags) > 30 or any(not isinstance(item, str) or not item.strip() or len(item) > 80 for item in dietary_tags):
+        raise ValidationError("dietaryTags must be a list of at most 30 non-empty strings")
+    normalized_location = {"locality": location["locality"].strip(), "region": location["region"].strip()}
+    location_key = f"{normalized_location['region'].casefold()}#{normalized_location['locality'].casefold()}"
     return {
         "title": payload["title"].strip(),
         "sourceType": payload["sourceType"],
         "category": payload["category"].strip(),
-        "quantity": quantity,
+        "quantity": Decimal(str(quantity)),
         "unit": payload["unit"],
         "preparedAt": prepared_at.isoformat(),
         "collectionDeadline": deadline.isoformat(),
-        "location": {"locality": location["locality"].strip(), "region": location["region"].strip()},
+        "storageMethod": payload["storageMethod"],
         "safetyNotes": safety_notes.strip(),
+        "allergens": [item.strip() for item in allergens],
+        "dietaryTags": [item.strip() for item in dietary_tags],
+        "location": normalized_location,
+        "locationKey": location_key,
     }
 
 
@@ -94,7 +109,8 @@ def handler(event, context):
         except (json.JSONDecodeError, ValidationError) as error:
             message = "Request body must be valid JSON" if isinstance(error, json.JSONDecodeError) else str(error)
             return response(400, {"error": {"code": "INVALID_REQUEST", "message": message}})
-        donation.update({"donationId": str(uuid.uuid4()), "status": "available", "createdAt": datetime.now(timezone.utc).isoformat()})
+        now = datetime.now(timezone.utc).isoformat()
+        donation.update({"donationId": str(uuid.uuid4()), "status": "available", "statusDeadlineKey": f"available#{donation['collectionDeadline']}", "createdAt": now, "updatedAt": now})
         table().put_item(Item=donation)
         return response(201, donation)
     if method == "GET":

@@ -16,9 +16,34 @@ Resources:
       AttributeDefinitions:
         - AttributeName: donationId
           AttributeType: S
+        - AttributeName: status
+          AttributeType: S
+        - AttributeName: collectionDeadline
+          AttributeType: S
+        - AttributeName: locationKey
+          AttributeType: S
+        - AttributeName: statusDeadlineKey
+          AttributeType: S
       KeySchema:
         - AttributeName: donationId
           KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: StatusDeadlineIndex
+          KeySchema:
+            - AttributeName: status
+              KeyType: HASH
+            - AttributeName: collectionDeadline
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: LocationStatusDeadlineIndex
+          KeySchema:
+            - AttributeName: locationKey
+              KeyType: HASH
+            - AttributeName: statusDeadlineKey
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
