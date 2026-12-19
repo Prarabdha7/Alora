@@ -343,3 +343,62 @@ body{background:#edf5f8;color:#2b4652}
 .post-letter-paper i{display:block;width:80%;height:1px;background:#b7c9c8}
 .post-letter-paper i:last-child{width:57%}
 .post-letter-stamp{position:absolute;right:10px;top:9px;width:20px;height:24px;display:grid;place-items:center;border:1px dashed #bf6b67;color:#bf6b67;font-size:11px}
+
+/* Winter wedding rescue: new, scoped styles keep Jiya's existing page designs intact. */
+.winter-rescue-page{padding-top:42px;padding-bottom:80px}
+.winter-rescue-hero{display:grid;grid-template-columns:1.2fr .8fr;gap:55px;align-items:center;padding:18px 0 44px}
+.winter-rescue-copy h1{font:500 clamp(52px,6vw,76px)/1.04 var(--serif);letter-spacing:-.045em;margin:20px 0 16px;color:#243c32}
+.winter-rescue-copy h1 em,.winter-rescue-how h2 em,.winter-rescue-ngo h2 em,.winter-rescue-dialog h2 em,.winter-rescue-my-claims h2 em{font-weight:500;color:#a87455}
+.winter-rescue-copy .intro{max-width:570px}
+.winter-rescue-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:25px}
+.winter-rescue-safety{display:flex;align-items:flex-start;gap:8px;max-width:500px;margin:17px 0 0;color:#68776c;font-size:10px;line-height:1.6}
+.winter-rescue-safety svg{flex:none;color:#58805f}
+.winter-rescue-stats-card{position:relative;overflow:hidden;padding:28px 28px 25px;border:1px solid #d5e3de;border-radius:3px;background:linear-gradient(145deg,#edf6f2,#dcece8 65%,#e9f0e6);box-shadow:0 14px 32px #274e3d12}
+.winter-rescue-stats-card::after{content:'✳';position:absolute;right:15px;top:-29px;color:#fff9;font-size:155px;pointer-events:none}
+.winter-rescue-stat-icon{display:grid;place-items:center;width:42px;height:42px;border:1px solid #cadbd2;border-radius:50%;color:#4f765f;background:#f5faf6}
+.winter-rescue-stats-card .eyebrow{position:relative;z-index:1;margin-top:23px;font-size:8px}
+.winter-rescue-stats-card>strong{position:relative;z-index:1;display:block;margin-top:9px;color:#244c3a;font:500 54px/1.1 var(--serif);letter-spacing:-.04em}
+.winter-rescue-stats-card>b{position:relative;z-index:1;display:block;color:#385f4d;font:500 17px var(--serif)}
+.winter-rescue-stats-card>p:not(.eyebrow){position:relative;z-index:1;max-width:280px;margin:13px 0;color:#6b7d72;font-size:10px;line-height:1.65}
+.winter-rescue-stats-card>a{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;color:#3c6653;font-size:9px;text-decoration:underline;text-underline-offset:3px}
+.winter-rescue-live{display:grid;grid-template-columns:repeat(3,1fr) 1.25fr;gap:13px;align-items:center;padding:21px 23px;border:1px solid #dfe5dc;background:#f1f3ec}
+.winter-rescue-live>div{display:grid;grid-template-columns:34px 1fr;align-items:center;column-gap:9px}
+.winter-rescue-live>div>span{grid-row:span 2;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:#e1eae0;color:#57725b}
+.winter-rescue-live>div>b{font:500 22px var(--serif);color:#294b39}
+.winter-rescue-live>div>small{font-size:8px;color:#748076}
+.winter-rescue-live>p{margin:0;border-left:1px solid #d9dfd5;padding-left:17px;color:#778178;font-size:9px;line-height:1.6}
+.winter-rescue-notice{margin:16px 0}
+.winter-rescue-how{display:grid;grid-template-columns:.8fr 1.2fr;gap:50px;align-items:center;padding:78px 0 70px}
+.winter-rescue-how h2,.winter-rescue-ngo h2,.winter-rescue-my-claims h2{font:500 35px/1.2 var(--serif);letter-spacing:-.03em;margin:13px 0;color:#284334}
+.winter-rescue-how>div:first-child>p:last-child,.winter-rescue-ngo>div:first-child>p:last-child{max-width:410px;color:#788279;font-size:10px;line-height:1.9}
+.winter-rescue-steps{display:grid;gap:10px}
+.winter-rescue-steps article{display:grid;grid-template-columns:36px 1fr;column-gap:12px;align-items:center;padding:14px 17px;border:1px solid #e0e5dd;background:#fafaf5}
+.winter-rescue-steps i{grid-row:span 2;display:grid;place-items:center;width:31px;height:31px;border:1px solid #d9dfd6;border-radius:50%;color:#a57758;font:italic 11px var(--serif)}
+.winter-rescue-steps b{color:#3e5947;font:500 14px var(--serif)}
+.winter-rescue-steps span{margin-top:3px;color:#7b867e;font-size:9px;line-height:1.55}
+.winter-rescue-listings{padding:34px 0 65px;border-top:1px solid #e0e5dc}
+.winter-rescue-listings .section-heading{align-items:center}
+.winter-rescue-listings .section-heading h2{font:500 34px var(--serif);color:#294235}
+.winter-rescue-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:25px}
+.winter-rescue-offer{display:flex;flex-direction:column;align-items:flex-start;min-height:265px;padding:19px;border:1px solid #dfe5dc;background:#fffdf7;box-shadow:0 8px 22px #233e3010}
+.wedding-priority{padding:6px 9px;border-radius:30px;font-size:8px;font-weight:600;letter-spacing:.04em}
+.priority-urgent{background:#f8e2d9;color:#a14935}.priority-same-day{background:#f5eccf;color:#8c6a27}.priority-next-day{background:#e4eee1;color:#54704e}
+.winter-rescue-offer h3{margin:15px 0 6px;color:#2f4737;font:500 20px/1.25 var(--serif)}
+.winter-rescue-offer p{display:flex;align-items:flex-start;gap:6px;margin:6px 0;color:#748077;font-size:9px;line-height:1.55}
+.winter-rescue-offer p svg{flex:none;color:#8d9b8b}.winter-rescue-offer .wedding-food-kind{color:#a07151;font-weight:600}
+.winter-rescue-offer .wedding-safety-note{display:block;padding:9px;background:#f3f5ee;color:#68786b}
+.winter-rescue-offer .button{margin-top:auto;padding:10px 12px;font-size:9px}
+.winter-rescue-my-claims{padding:25px 0 56px;border-top:1px solid #e0e5dc}
+.winter-rescue-my-claims article{display:flex;justify-content:space-between;align-items:center;gap:15px;padding:13px 15px;margin-top:8px;border:1px solid #dfe5dc;background:#fffdf7}
+.winter-rescue-my-claims article div{display:grid;gap:5px}.winter-rescue-my-claims article b{font:500 14px var(--serif);color:#36523e}.winter-rescue-my-claims article span{font-size:9px;color:#778279}
+.winter-rescue-ngo{display:grid;grid-template-columns:1fr 300px;gap:40px;align-items:center;padding:38px 30px;border:1px solid #d6e2d9;background:linear-gradient(120deg,#eef4ea,#f8f6ed)}
+.winter-rescue-ngo-card{display:grid;justify-items:start;gap:11px;padding:20px;background:#ffffffb5;border:1px solid #dfe5dc}
+.winter-rescue-ngo-card>svg{color:#648168}.winter-rescue-ngo-card>b{color:#395b43;font:500 15px var(--serif)}.winter-rescue-ngo-card>span{color:#7a857b;font-size:9px;line-height:1.6}.winter-rescue-ngo-card .button{margin-top:3px;font-size:9px}
+.winter-rescue-overlay{position:fixed;inset:0;z-index:70;display:grid;place-items:center;padding:18px;background:#173a2eb8;backdrop-filter:blur(3px)}
+.winter-rescue-dialog{position:relative;width:min(560px,100%);max-height:min(90vh,850px);overflow-y:auto;padding:31px;background:#fffdf7;border:1px solid #e1e4d8;box-shadow:0 18px 55px #14291f55}
+.winter-rescue-dialog h2{margin:12px 0;font:500 29px/1.2 var(--serif);color:#284334}.winter-rescue-dialog>p:not(.eyebrow){max-width:470px;color:#788279;font-size:10px;line-height:1.7}
+.winter-rescue-close{position:absolute;top:13px;right:13px;width:30px;height:30px;border:1px solid #dce2d8;border-radius:50%;background:transparent;color:#536657;font-size:21px;line-height:1}
+.winter-rescue-dialog .modal-form{margin-top:18px}.winter-rescue-dialog .modal-form label{font-size:9px}.winter-rescue-dialog .modal-form input,.winter-rescue-dialog .modal-form select,.winter-rescue-dialog .modal-form textarea{font-size:11px}
+.winter-rescue-page button:disabled{opacity:.55;cursor:wait}
+@media(max-width:850px){.winter-rescue-live{grid-template-columns:repeat(3,1fr)}.winter-rescue-live>p{grid-column:1/-1;border-left:0;border-top:1px solid #d9dfd5;padding:12px 0 0}.winter-rescue-hero{gap:28px}.winter-rescue-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.winter-rescue-how{gap:28px}}
+@media(max-width:760px){.header-account{order:2;margin-left:auto}.header-account .header-cta{display:flex;margin:0;padding:9px 10px;font-size:9px}.winter-rescue-page{padding-top:28px;padding-bottom:50px}.winter-rescue-hero{grid-template-columns:1fr;gap:23px;padding-top:8px;padding-bottom:28px}.winter-rescue-copy h1{font-size:54px}.winter-rescue-stats-card{padding:22px}.winter-rescue-live{grid-template-columns:1fr;gap:12px;padding:16px}.winter-rescue-live>p{grid-column:auto}.winter-rescue-how{grid-template-columns:1fr;gap:19px;padding:50px 0}.winter-rescue-how h2,.winter-rescue-ngo h2,.winter-rescue-my-claims h2{font-size:29px}.winter-rescue-listings{padding:23px 0 45px}.winter-rescue-listings .section-heading{align-items:flex-start;flex-direction:column}.winter-rescue-listings .section-heading h2{font-size:28px}.winter-rescue-grid{grid-template-columns:1fr}.winter-rescue-offer{min-height:0}.winter-rescue-my-claims article{align-items:flex-start;flex-direction:column}.winter-rescue-ngo{grid-template-columns:1fr;gap:19px;padding:23px 18px}.winter-rescue-dialog{padding:28px 19px}.winter-rescue-actions{align-items:flex-start;flex-direction:column}}

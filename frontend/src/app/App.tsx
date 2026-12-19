@@ -12,10 +12,12 @@ import {
 } from './postofficeApi'
 import type { PostOfficeNote } from './postofficeApi'
 import {
-  createDonation, donationsApiEnabled, expressDonationInterest, fetchDonationInterests, fetchDonations, fetchMyDonations,
+  claimDonation, completeDonation, confirmRegistration, createDonation, donationsApiEnabled, fetchDonations, fetchMyClaims, fetchMyDonations, register,
 } from './foodshareApi'
 import type { Donation, DonationDraft } from './foodshareApi'
 import { AuthProvider, useAuth } from './auth'
+import { fetchImpactSummary, impactApiEnabled } from './impactApi'
+import WinterWeddingRescue from './WinterWeddingRescue'
 import { subscribeToUpdates, subscriptionsApiEnabled } from './subscriptionApi'
 import {
   ArrowDown, ArrowRight, ArrowUpRight, Check,
@@ -24,11 +26,11 @@ import {
   Sparkles, TreePine, X, ChartNoAxesColumn, Clock3,
 } from 'lucide-react'
 
-type Category = 'help' | 'kind' | 'letter' | 'wish' | 'thanks'
+type Category = 'help' | 'kind' | 'letter' | 'wish' | 'thanks' | 'offer'
 type Note = PostOfficeNote
-type PostOfficeDraft = { category: Category; message: string; author: string }
+type PostOfficeDraft = { category: Category | 'offer'; message: string; author: string; board: 'postoffice' | 'community' }
 type LetterFlight = { draft: PostOfficeDraft; startX: number; startY: number }
-type Listing = { id: string; title: string; type: string; amount: string; place: string; date: string; color: string }
+type Listing = { id: string; title: string; type: string; amount: string; place: string; date: string; color: string; status?: string; claimantEmail?: string; donorEmail?: string; rescuePriority?: string }
 
 const categories: Record<Category, { label: string; color: string; icon: string }> = {
   help: { label: 'Help wanted', color: 'blue', icon: '♡' },
@@ -36,33 +38,9 @@ const categories: Record<Category, { label: string; color: string; icon: string 
   letter: { label: 'Open letters', color: 'purple', icon: 'Dear…' },
   wish: { label: 'Winter wishes', color: 'green', icon: '☆' },
   thanks: { label: 'Gratitude', color: 'pink', icon: 'thank you' },
+  offer: { label: 'Things to share', color: 'green', icon: 'offer' },
 }
-const categoryOrder: Category[] = ['help', 'kind', 'letter', 'wish', 'thanks']
-const initialNotes: Note[] = [
-  { id: '1', category: 'help', message: 'Does anyone have a spare warm coat in a size medium? Mine finally gave up on me. I can pick it up nearby. Thank you for looking out.', author: 'A neighbour', date: 'Today', likes: 8, replies: [] },
-  { id: '2', category: 'kind', message: 'To whoever is reading this: you made it through every hard day so far. I hope you give yourself credit for that.', author: 'Maya', date: 'Today', likes: 14, replies: [] },
-  { id: '3', category: 'wish', message: 'Wishing everyone a warm meal, a safe place to rest, and one small thing to look forward to this week.', author: 'Sam', date: 'Today', likes: 11, replies: [] },
-  { id: '4', category: 'thanks', message: 'A big thank you to the person who left groceries at the community fridge. You made three families feel cared for today.', author: 'With gratitude', date: 'Yesterday', likes: 17, replies: [] },
-  { id: '5', category: 'letter', message: 'Dear winter, please be gentle with the people who are already carrying a lot. And dear people, please be gentle with yourselves too.', author: 'Jules', date: 'Yesterday', likes: 9, replies: [] },
-  { id: '6', category: 'help', message: 'Looking for a little help getting to my appointment on Thursday morning. I can cover bus fare. Thank you for considering it.', author: 'A neighbour', date: 'Yesterday', likes: 6, replies: [] },
-  { id: '7', category: 'kind', message: 'You do not have to have it all figured out today. One small step is still a step. I believe in you.', author: 'Nina', date: '2 days ago', likes: 12, replies: [] },
-  { id: '8', category: 'wish', message: 'My winter wish: that everyone finds a place where they feel welcome, a person who listens, and a reason to laugh.', author: 'Eli', date: '2 days ago', likes: 10, replies: [] },
-]
-const foodListings: Listing[] = [
-  { id: 'sample-1', title: 'A little holiday pantry box', type: 'Grocery staples', amount: '4 bags available', place: 'Northside Community Fridge', date: 'Today · until 6 pm', color: 'mint' },
-  { id: 'sample-2', title: 'Warm soup, made with care', type: 'Ready-to-eat meals', amount: '12 portions', place: 'Maple Street Kitchen', date: 'Today · 5–7 pm', color: 'peach' },
-  { id: 'sample-3', title: 'Fresh bread for the table', type: 'Bakery', amount: '6 loaves', place: 'Little Hearth Bakery', date: 'Tomorrow · 9 am', color: 'lavender' },
-]
-
-function readDemoListings(): Listing[] {
-  try {
-    const saved = window.localStorage.getItem('alora-foodshare-demo-listings')
-    if (!saved) return foodListings
-    const listings = JSON.parse(saved)
-    return Array.isArray(listings) ? listings as Listing[] : foodListings
-  } catch { return foodListings }
-}
-
+const categoryOrder: Category[] = ['help', 'kind', 'letter', 'wish', 'thanks', 'offer']
 function listingFromDonation(donation: Donation): Listing {
   const colors = ['mint', 'peach', 'lavender']
   const color = colors[donation.donationId.charCodeAt(0) % colors.length]
@@ -74,6 +52,10 @@ function listingFromDonation(donation: Donation): Listing {
     place: `${donation.location.locality}, ${donation.location.region}`,
     date: new Date(donation.collectionDeadline).toLocaleString(),
     color,
+    status: donation.status,
+    claimantEmail: donation.claimantEmail,
+    donorEmail: donation.donorEmail,
+    rescuePriority: donation.rescuePriority,
   }
 }
 
@@ -82,18 +64,15 @@ function toLocalDateTime(value: Date) {
   return localTime.toISOString().slice(0, 16)
 }
 
-function readSavedNotes(): Note[] {
-  try {
-    const saved = window.localStorage.getItem('alora-winter-notes')
-    return saved ? JSON.parse(saved) as Note[] : initialNotes
-  } catch { return initialNotes }
-}
-
 function Header() {
+  const { signedIn, signOut } = useAuth()
   const { pathname } = useLocation()
   const [menuOpen, setMenuOpen] = useState(false)
+  const [showAccount, setShowAccount] = useState(false)
+  const [accountError, setAccountError] = useState('')
   const nav = [
     { to: '/foodshare', label: 'FoodShare', icon: HeartHandshake },
+    { to: '/winter-wedding-rescue', label: 'Wedding rescue', icon: Snowflake },
     { to: '/postoffice', label: 'Post Office', icon: Mail },
     { to: '/board', label: 'Community board', icon: MessageCircle },
     { to: '/impact', label: 'Our impact', icon: ChartNoAxesColumn },
@@ -102,12 +81,13 @@ function Header() {
     <Link className="brand" to="/" onClick={() => setMenuOpen(false)}><span className="brand-mark"><TreePine size={21} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link>
     <button className="mobile-menu" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
     <nav className={menuOpen ? 'main-nav open' : 'main-nav'} aria-label="Main navigation">{nav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} onClick={() => setMenuOpen(false)} className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}><Icon size={16} strokeWidth={1.7} /><span>{label}</span></NavLink>)}</nav>
+    <div className="header-account">{signedIn ? <button className="header-cta" onClick={() => void signOut().catch(error => setAccountError(error instanceof Error ? error.message : 'Could not sign out.'))}>Log out <ArrowUpRight size={15} /></button> : <button className="header-cta" onClick={() => setShowAccount(true)}>Sign in / Sign up <ArrowUpRight size={15} /></button>}</div>
     <Link className="header-cta" to="/postoffice">Leave a kind note <ArrowUpRight size={15} /></Link>
-  </header>{pathname !== '/' && <div className="header-garland" aria-hidden="true"><img src={HolidayGarland} alt="" /></div>}</>
+  </header>{showAccount && <AccountModal error={accountError} setError={setAccountError} onClose={() => setShowAccount(false)} />}{pathname !== '/' && <div className="header-garland" aria-hidden="true"><img src={HolidayGarland} alt="" /></div>}</>
 }
 
 function Footer() {
-  return <footer className="site-footer"><div className="footer-main"><Link className="brand footer-brand" to="/"><span className="brand-mark"><TreePine size={20} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link><p>A little warmth travels a long way.<br />Here’s to taking care of each other.</p><div className="footer-links"><Link to="/foodshare">FoodShare</Link><Link to="/postoffice">Post Office</Link><Link to="/impact">Our impact</Link></div></div><div className="footer-bottom"><span>© 2026 Alora Community Project</span><span>Made with a little extra warmth <Heart size={12} fill="currentColor" /></span><Link to="/">Back to the top ↑</Link></div></footer>
+  return <footer className="site-footer"><div className="footer-main"><Link className="brand footer-brand" to="/"><span className="brand-mark"><TreePine size={20} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link><p>A little warmth travels a long way.<br />Here’s to taking care of each other.</p><div className="footer-links"><Link to="/foodshare">FoodShare</Link><Link to="/winter-wedding-rescue">Wedding rescue</Link><Link to="/postoffice">Post Office</Link><Link to="/impact">Our impact</Link></div></div><div className="footer-bottom"><span>© 2026 Alora Community Project</span><span>Made with a little extra warmth <Heart size={12} fill="currentColor" /></span><Link to="/">Back to the top ↑</Link></div></footer>
 }
 
 function Home() {
@@ -126,19 +106,18 @@ function FoodShare() {
   const { idToken } = useAuth()
   const [query, setQuery] = useState('')
   const [saved, setSaved] = useState<string[]>([])
-  const [interested, setInterested] = useState<string[]>([])
   const [showForm, setShowForm] = useState(false)
   const [showSignIn, setShowSignIn] = useState(false)
   const [signInForOffer, setSignInForOffer] = useState(false)
   const [signInError, setSignInError] = useState('')
-  const [interestListing, setInterestListing] = useState<Listing | null>(null)
-  const [ownerInterests, setOwnerInterests] = useState<{ listing: Listing; emails: string[] } | null>(null)
+  const [claimListing, setClaimListing] = useState<Listing | null>(null)
   const [myListings, setMyListings] = useState<Listing[] | null>(null)
+  const [myClaims, setMyClaims] = useState<Listing[] | null>(null)
   const [actionError, setActionError] = useState('')
   const [listingError, setListingError] = useState('')
-  const [apiState, setApiState] = useState<'demo' | 'loading' | 'live' | 'error'>(donationsApiEnabled ? 'loading' : 'demo')
+  const [apiState, setApiState] = useState<'loading' | 'live' | 'error' | 'unconfigured'>(donationsApiEnabled ? 'loading' : 'unconfigured')
   const [snowmanCheer, setSnowmanCheer] = useState(false)
-  const [listings, setListings] = useState<Listing[]>(donationsApiEnabled ? [] : readDemoListings)
+  const [listings, setListings] = useState<Listing[]>([])
   const filtered = useMemo(() => listings.filter(item => `${item.title} ${item.type} ${item.place}`.toLowerCase().includes(query.toLowerCase())), [listings, query])
   useEffect(() => {
     if (!donationsApiEnabled) return
@@ -150,25 +129,22 @@ function FoodShare() {
     })
     return () => { cancelled = true }
   }, [])
-  useEffect(() => {
-    if (apiState === 'demo') {
-      try { window.localStorage.setItem('alora-foodshare-demo-listings', JSON.stringify(listings)) } catch { /* Storage may be unavailable. */ }
-    }
-  }, [apiState, listings])
   function openOfferForm() {
+    if (!donationsApiEnabled) { setActionError('FoodShare is not connected to AWS yet. Configure the Donations API before posting or claiming food.'); return }
     setListingError('')
     setSignInError('')
     if (donationsApiEnabled && !idToken) { setSignInForOffer(true); setShowSignIn(true); return }
     setShowForm(true)
   }
-  async function requestInterest() {
-    if (!interestListing) return
+  async function claimOffering(claimType: 'individual' | 'ngo') {
+    if (!claimListing) return
     setActionError('')
     try {
-      await expressDonationInterest(interestListing.id, idToken)
-      setInterested(current => current.includes(interestListing.id) ? current : [...current, interestListing.id])
-      setInterestListing(null)
-    } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not send your request.') }
+      await claimDonation(claimListing.id, idToken, claimType)
+      setListings(current => current.filter(item => item.id !== claimListing.id))
+      setClaimListing(null)
+      setActionError('Claim confirmed. This food is now reserved and no longer appears in the available list.')
+    } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not claim this offering.') }
   }
   async function showMyListings() {
     if (!idToken) { setSignInForOffer(false); setSignInError('Sign in, then select “My offerings” again.'); setShowSignIn(true); return }
@@ -178,12 +154,17 @@ function FoodShare() {
       setMyListings(mine.map(listingFromDonation))
     } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not load your offerings.') }
   }
-  async function showOfferingInterests(listing: Listing) {
-    setActionError('')
+  async function showMyClaims() {
+    if (!idToken) { setSignInForOffer(false); setSignInError('Sign in to view food you have claimed.'); setShowSignIn(true); return }
+    try { setMyClaims((await fetchMyClaims(idToken)).map(listingFromDonation)) }
+    catch (error) { setActionError(error instanceof Error ? error.message : 'Could not load your claims.') }
+  }
+  async function markRescueComplete(listing: Listing) {
     try {
-      const interests = await fetchDonationInterests(listing.id, idToken)
-      setOwnerInterests({ listing, emails: interests.map(item => item.requesterEmail) })
-    } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not load interested neighbours.') }
+      await completeDonation(listing.id, idToken)
+      setMyListings(current => current?.map(item => item.id === listing.id ? { ...item, status: 'delivered' } : item) || null)
+      setMyClaims(current => current?.map(item => item.id === listing.id ? { ...item, status: 'delivered' } : item) || null)
+    } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not mark the pickup complete.') }
   }
   async function addListing(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -206,22 +187,9 @@ function FoodShare() {
       location: { locality: String(form.get('locality')).trim(), region: String(form.get('region')).trim() },
     }
     try {
-      if (donationsApiEnabled) {
-        if (!idToken) { setShowForm(false); setShowSignIn(true); return }
-        const created = await createDonation(draft, idToken)
-        setListings(current => [listingFromDonation(created), ...current])
-      } else {
-        const local: Listing = {
-          id: `local-${Date.now()}`,
-          title: draft.title,
-          type: draft.category,
-          amount: `${draft.quantity} ${draft.unit}`,
-          place: `${draft.location.locality}, ${draft.location.region}`,
-          date: deadline.toLocaleString(),
-          color: 'mint',
-        }
-        setListings(current => [local, ...current])
-      }
+      if (!idToken) { setShowForm(false); setShowSignIn(true); return }
+      const created = await createDonation(draft, idToken)
+      setListings(current => [listingFromDonation(created), ...current])
       setShowForm(false)
       setQuery('')
     } catch (error) {
@@ -230,11 +198,11 @@ function FoodShare() {
   }
   return <div className="subpage wrap"><section className="subpage-hero food-hero"><div><p className="eyebrow"><HeartHandshake size={14} /> SHARE WHAT WE HAVE</p><h1>Good food<br />goes <em>around.</em></h1><p className="intro">A meal shared is a little more than a meal. Find food nearby, offer what you can, and help good things find their next table.</p><a className="button button-green" href="#food-listings">Find something nearby <ArrowDown size={15} /></a></div><div className="food-illustration"><div className="food-snowflake">✳</div><div className="food-basket"><span>🥖</span><span>🍊</span><span>🥬</span><span>🍞</span></div><button className={`snowman-control${snowmanCheer ? ' cheering' : ''}`} type="button" onClick={() => setSnowmanCheer(value => !value)} aria-pressed={snowmanCheer} aria-label="Say hello to the snowman"><img className="food-snowman" src={Snowman} alt="" aria-hidden="true"/><span>{snowmanCheer ? 'Hello, neighbour!' : 'Tap to say hi'}</span></button><div className="food-caption">GOOD FOOD.<br />GOOD NEIGHBOURS.</div></div></section>
     <section className="food-guide"><div><span>01</span><b>Find something good</b><small>Browse nearby community offerings.</small></div><ArrowRight /><div><span>02</span><b>Reach out or share</b><small>Connect with a neighbour or post an offering.</small></div><ArrowRight /><div><span>03</span><b>Pass the warmth on</b><small>Take what you need. Give when you can.</small></div></section>
-    <section id="food-listings" className="listings-section"><div className="section-heading"><div><p className="eyebrow">FROM YOUR NEIGHBOURS</p><h2>On the table <em>today.</em></h2></div><div>{donationsApiEnabled && <button className="button button-light" onClick={showMyListings}>My offerings</button>} <button className="button button-green" onClick={openOfferForm}>Offer food <ArrowUpRight size={15} /></button></div></div><div className="listing-toolbar"><label className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search food or neighbourhood" aria-label="Search food or neighbourhood" /></label><span><span className="live-dot" /> {apiState === 'loading' ? 'Loading offerings' : `${filtered.length} community offerings`}</span></div>{actionError && <p className="api-notice" role="alert">{actionError}</p>}{apiState === 'error' && <p className="api-notice" role="status">FoodShare could not reach its shared API. Please refresh to try again.</p>}{apiState === 'demo' && <p className="api-notice" role="status">Sample offerings are shown in local preview mode. They are not shared with other visitors. Interest buttons in this preview only change this screen.</p>}{apiState === 'loading' && <p className="api-notice" role="status">Loading shared community offerings…</p>}<div className="listing-grid">{filtered.map(item => <article className={`listing-card listing-${item.color}`} key={item.id}><div className="listing-card-top"><span>{item.type}</span><button className={saved.includes(item.id) ? 'save-button saved' : 'save-button'} onClick={() => setSaved(current => saved.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} aria-label={saved.includes(item.id) ? 'Remove saved item' : 'Save item'}><Heart size={17} fill={saved.includes(item.id) ? 'currentColor' : 'none'} /></button></div><h3>{item.title}</h3><p className="listing-amount"><PackageCheck size={15} /> {item.amount}</p><div className="listing-meta"><span><MapPin size={14} />{item.place}</span><span><Clock3 size={14} />{item.date}</span></div><button className="listing-connect" onClick={() => { if (!donationsApiEnabled) { setInterested(current => interested.includes(item.id) ? current : [...current, item.id]); return } if (!idToken) { setSignInForOffer(false); setShowSignIn(true); setSignInError('Sign in first, then select “I’m interested” again.') } else setInterestListing(item) }}>{interested.includes(item.id) ? <>{donationsApiEnabled ? 'Interest sent' : 'Noted in preview'} <Check size={14} /></> : <>I’m interested <ArrowUpRight size={14} /></>}</button></article>)}</div>{filtered.length === 0 && apiState !== 'loading' && <p className="no-results">{apiState === 'error' ? 'The shared offerings could not be loaded. Try refreshing the page.' : 'No offerings match that search. Try another word or check back soon.'}</p>}</section>
+    <section id="food-listings" className="listings-section"><div className="section-heading"><div><p className="eyebrow">FROM YOUR NEIGHBOURS</p><h2>On the table <em>today.</em></h2></div><div>{donationsApiEnabled && <><button className="button button-light" onClick={showMyClaims}>My claims</button> <button className="button button-light" onClick={showMyListings}>My offerings</button></>} <button className="button button-green" onClick={openOfferForm}>Offer food <ArrowUpRight size={15} /></button></div></div><div className="listing-toolbar"><label className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search food or neighbourhood" aria-label="Search food or neighbourhood" /></label><span><span className="live-dot" /> {apiState === 'loading' ? 'Loading offerings' : `${filtered.length} community offerings`}</span></div>{actionError && <p className="api-notice" role="alert">{actionError}</p>}{apiState === 'unconfigured' && <p className="api-notice" role="status">FoodShare is not connected to the shared AWS API. No sample or device-only food posts are shown.</p>}{apiState === 'error' && <p className="api-notice" role="status">FoodShare could not reach its shared API. Please refresh to try again.</p>}{apiState === 'loading' && <p className="api-notice" role="status">Loading shared community offerings…</p>}<div className="listing-grid">{filtered.map(item => <article className={`listing-card listing-${item.color}`} key={item.id}><div className="listing-card-top"><span>{item.type}</span><button className={saved.includes(item.id) ? 'save-button saved' : 'save-button'} onClick={() => setSaved(current => saved.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} aria-label={saved.includes(item.id) ? 'Remove saved item' : 'Save item'}><Heart size={17} fill={saved.includes(item.id) ? 'currentColor' : 'none'} /></button></div><h3>{item.title}</h3><p className="listing-amount"><PackageCheck size={15} /> {item.amount}</p><div className="listing-meta"><span><MapPin size={14} />{item.place}</span><span><Clock3 size={14} />{item.date}</span></div><button className="listing-connect" disabled={!donationsApiEnabled} onClick={() => { if (!idToken) { setSignInForOffer(false); setShowSignIn(true); setSignInError('Sign in or create an account, then select Claim food again.') } else setClaimListing(item) }}>Claim food <ArrowUpRight size={14} /></button></article>)}</div>{filtered.length === 0 && apiState !== 'loading' && <p className="no-results">{apiState === 'error' ? 'The shared offerings could not be loaded. Try refreshing the page.' : 'No offerings match that search. Try another word or check back soon.'}</p>}</section>
     {showSignIn && <SignInModal title="Sign in to FoodShare." onClose={() => { setShowSignIn(false); setSignInError('') }} onSignedIn={() => { setShowSignIn(false); if (signInForOffer) setShowForm(true) }} error={signInError} setError={setSignInError} />}
-    {interestListing && <Modal title="Share your interest?" subtitle="Your confirmed Alora account email will be shared with this offering’s owner so they can contact you. Continue only if you agree." onClose={() => setInterestListing(null)}><p><b>{interestListing.title}</b></p>{actionError && <p className="api-notice" role="alert">{actionError}</p>}<button className="button button-green" onClick={() => void requestInterest()}>Share my email <ArrowUpRight size={15} /></button></Modal>}
-    {myListings && <Modal title="Your FoodShare offerings" subtitle="Select an offering to see neighbours who asked to connect." onClose={() => setMyListings(null)}>{myListings.length ? myListings.map(item => <div className="posted-reply" key={item.id}><b>{item.title}</b> <button className="listing-connect" onClick={() => void showOfferingInterests(item)}>View interested neighbours</button></div>) : <p>You haven’t posted any offerings yet.</p>}</Modal>}
-    {ownerInterests && <Modal title={`Interested neighbours`} subtitle={ownerInterests.listing.title} onClose={() => setOwnerInterests(null)}>{ownerInterests.emails.length ? ownerInterests.emails.map(email => <p className="posted-reply" key={email}><a href={`mailto:${email}`}>{email}</a></p>) : <p>No neighbours have requested this offering yet.</p>}<p className="api-notice">These email addresses were shared by the requesters for you to arrange pickup directly.</p></Modal>}
+    {claimListing && <Modal title="Claim this food?" subtitle="Claiming immediately reserves the offering and removes it from the public available list. Choose the account type you’re claiming as." onClose={() => setClaimListing(null)}><p><b>{claimListing.title}</b></p><button className="button button-green" onClick={() => void claimOffering('individual')}>Claim as an individual <ArrowUpRight size={15} /></button><button className="button button-light" onClick={() => void claimOffering('ngo')}>Claim as a verified NGO <ArrowUpRight size={15} /></button>{actionError && <p className="api-notice" role="alert">{actionError}</p>}</Modal>}
+    {myListings && <Modal title="Your FoodShare offerings" subtitle="Available offerings can be claimed. When one is reserved, you’ll see the claimant’s confirmed account email to arrange pickup." onClose={() => setMyListings(null)}>{myListings.length ? myListings.map(item => <div className="posted-reply" key={item.id}><b>{item.title}</b><p>Status: {item.status || 'available'}</p>{item.claimantEmail && <p>Claimed by <a href={`mailto:${item.claimantEmail}`}>{item.claimantEmail}</a></p>}{item.status === 'claimed' && <button className="listing-connect" onClick={() => void markRescueComplete(item)}>Confirm pickup complete</button>}</div>) : <p>You haven’t posted any offerings yet.</p>}</Modal>}
+    {myClaims && <Modal title="Food you claimed" subtitle="Claimed offerings are reserved to your account. Contact the giver to coordinate collection." onClose={() => setMyClaims(null)}>{myClaims.length ? myClaims.map(item => <div className="posted-reply" key={item.id}><b>{item.title}</b><p>Status: {item.status}</p>{item.donorEmail && <p>Food giver: <a href={`mailto:${item.donorEmail}`}>{item.donorEmail}</a></p>}{item.status === 'claimed' && <button className="listing-connect" onClick={() => void markRescueComplete(item)}>Confirm pickup complete</button>}</div>) : <p>You haven’t claimed any offerings.</p>}</Modal>}
     {showForm && <Modal title="Share something good." subtitle="Tell your neighbours what you have to offer." onClose={() => { setShowForm(false); setListingError('') }}><form className="modal-form" onSubmit={addListing}><label>What are you sharing?<input name="title" required maxLength={120} placeholder="A few fresh loaves" /></label><label>Type of offering<input name="category" required maxLength={80} placeholder="Prepared meals, produce, bakery…" /></label><label>Who is sharing?<select name="sourceType"><option value="household">Household</option><option value="restaurant">Restaurant</option><option value="wedding">Wedding</option><option value="event">Event</option><option value="caterer">Caterer</option><option value="other">Other</option></select></label><div className="form-row"><label>Quantity<input name="quantity" type="number" min="0.01" step="any" required placeholder="4" /></label><label>Unit<select name="unit"><option value="items">Items</option><option value="servings">Servings</option><option value="kg">Kilograms</option><option value="boxes">Boxes</option></select></label></div><div className="form-row"><label>Locality<input name="locality" required maxLength={100} placeholder="Your town or neighbourhood" /></label><label>Region<input name="region" required maxLength={100} placeholder="State or region" /></label></div><label>Storage method<select name="storageMethod"><option value="ambient">Room temperature</option><option value="chilled">Chilled</option><option value="frozen">Frozen</option><option value="insulated">Insulated</option><option value="other">Other</option></select></label><div className="form-row"><label>Prepared at<input name="preparedAt" type="datetime-local" defaultValue={toLocalDateTime(new Date())} required /></label><label>Collect by<input name="collectionDeadline" type="datetime-local" defaultValue={toLocalDateTime(new Date(Date.now() + 24 * 60 * 60 * 1000))} required /></label></div><label>Allergens <span className="optional">(optional, comma-separated)</span><input name="allergens" maxLength={2000} placeholder="Peanuts, milk" /></label><label>Dietary tags <span className="optional">(optional, comma-separated)</span><input name="dietaryTags" maxLength={2000} placeholder="Vegetarian, gluten-free" /></label><label>Food safety notes <span className="optional">(optional)</span><textarea name="safetyNotes" maxLength={1000} rows={2} placeholder="Storage or handling details" /></label>{listingError && <p className="api-notice" role="alert">{listingError}</p>}<button className="button button-green" type="submit">Post offering <ArrowUpRight size={15} /></button></form></Modal>}
   </div>
 }
@@ -255,9 +223,35 @@ function SignInModal({ title, onClose, onSignedIn, error, setError }: { title: s
   return <Modal title={title} subtitle="Use your confirmed Alora account. Your password stays only in this sign-in request." onClose={onClose}><form className="modal-form" onSubmit={submit}><label>Email address<input name="email" type="email" autoComplete="username" required /></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <p className="api-notice" role="alert">{error}</p>}<button className="button button-green" type="submit">Sign in <ArrowUpRight size={15} /></button></form></Modal>
 }
 
+function AccountModal({ error, setError, onClose }: { error: string; setError: (value: string) => void; onClose: () => void }) {
+  const { signInWithPassword } = useAuth()
+  const [mode, setMode] = useState<'signin' | 'signup' | 'confirm'>('signin')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [notice, setNotice] = useState('')
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setError(''); setNotice('')
+    const form = new FormData(event.currentTarget)
+    try {
+      if (mode === 'signin') {
+        await signInWithPassword(String(form.get('email')), String(form.get('password'))); onClose(); return
+      }
+      if (mode === 'signup') {
+        const nextEmail = String(form.get('email')).trim()
+        const nextPassword = String(form.get('password'))
+        await register(nextEmail, nextPassword, String(form.get('fullName')).trim())
+        setEmail(nextEmail); setPassword(nextPassword); setMode('confirm'); setNotice('Check your inbox for the Cognito confirmation code.'); return
+      }
+      await confirmRegistration(email, String(form.get('code')).trim())
+      await signInWithPassword(email, password); onClose()
+    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Could not complete the account request.') }
+  }
+  return <Modal title={mode === 'signup' ? 'Create your Alora account.' : mode === 'confirm' ? 'Confirm your email.' : 'Welcome back.'} subtitle={mode === 'signup' ? 'Use a verified email to help neighbours connect safely.' : mode === 'confirm' ? `Enter the code sent to ${email}.` : 'Sign in to manage offerings, claims, and community posts.'} onClose={onClose}><form className="modal-form" onSubmit={submit}>{mode === 'signup' && <label>Your name<input name="fullName" autoComplete="name" required maxLength={100} /></label>}{mode !== 'confirm' ? <><label>Email address<input name="email" type="email" autoComplete="email" required onChange={event => setEmail(event.target.value)} /></label><label>Password<input name="password" type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} minLength={10} required onChange={event => setPassword(event.target.value)} /></label></> : <label>Email confirmation code<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label>}{notice && <p className="api-notice" role="status">{notice}</p>}{error && <p className="api-notice" role="alert">{error}</p>}<button className="button button-green" type="submit">{mode === 'signup' ? 'Create account' : mode === 'confirm' ? 'Confirm and sign in' : 'Sign in'} <ArrowUpRight size={15} /></button></form>{mode !== 'confirm' && <button className="quiet-link" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setNotice('') }}>{mode === 'signin' ? 'New to Alora? Create an account' : 'Already have an account? Sign in'}</button>}</Modal>
+}
+
 function PostOffice({ community = false }: { community?: boolean }) {
   const { idToken } = useAuth()
-  const [notes, setNotes] = useState<Note[]>(readSavedNotes)
+  const [notes, setNotes] = useState<Note[]>([])
   const [filter, setFilter] = useState<Category | 'all'>('all')
   const [opened, setOpened] = useState<Note | null>(null)
   const [compose, setCompose] = useState(false)
@@ -275,33 +269,30 @@ function PostOffice({ community = false }: { community?: boolean }) {
   const [author, setAuthor] = useState('')
   const [toast, setToast] = useState('')
   const visible = useMemo(() => filter === 'all' ? notes : notes.filter(note => note.category === filter), [filter, notes])
+  const boardCategories = community ? (['help', 'offer'] as Category[]) : categoryOrder.filter(category => category !== 'offer')
   useEffect(() => {
-    if (!postOfficeApiEnabled) return
+    if (!postOfficeApiEnabled) { setNotes([]); setRemoteEnabled(false); return }
     let cancelled = false
-    fetchPostOfficeNotes(filter).then(remoteNotes => {
+    fetchPostOfficeNotes(filter, community ? 'community' : 'postoffice').then(remoteNotes => {
       if (!cancelled) { setNotes(remoteNotes); setRemoteEnabled(true) }
     }).catch(() => {
-      if (!cancelled) setRemoteEnabled(false)
+      if (!cancelled) { setNotes([]); setRemoteEnabled(false) }
     })
     return () => { cancelled = true }
-  }, [filter])
-  useEffect(() => {
-    if (!postOfficeApiEnabled) {
-      try { window.localStorage.setItem('alora-winter-notes', JSON.stringify(notes)) } catch { /* Storage may be unavailable. */ }
-    }
-  }, [notes, remoteEnabled])
+  }, [filter, community])
   async function pinDeliveredLetter(draft: PostOfficeDraft) {
     let fresh: Note = { id: String(Date.now()), ...draft, date: 'Just now', likes: 0, replies: [] }
-    let savedLocally = false
     if (remoteEnabled) {
       try { fresh = await createPostOfficeNote(draft, idToken) }
       catch (error) { setToast(error instanceof Error ? error.message : 'Could not post your note.'); setTimeout(() => setToast(''), 3200); setMailFlight(null); return }
     } else if (postOfficeApiEnabled) {
       setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 3200); return
+    } else {
+      setToast('The Post Office is not connected to AWS yet. No note was saved.'); setTimeout(() => setToast(''), 3200); setMailFlight(null); return
     }
     setNotes(current => [fresh, ...current]); setFilter('all'); setMailboxRattle(true)
     setTimeout(() => setMailboxRattle(false), 520)
-    setToast(savedLocally ? 'AWS is unavailable. Your letter is saved on this device.' : 'Your letter has arrived and is pinned on the board.')
+    setToast('Your letter has arrived and is pinned on the board.')
     setTimeout(() => setToast(''), 3200)
     requestAnimationFrame(() => document.getElementById('winter-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
@@ -365,8 +356,10 @@ function PostOffice({ community = false }: { community?: boolean }) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     const rect = event.currentTarget.getBoundingClientRect()
-    const draft: PostOfficeDraft = { category: String(form.get('category')) as Category, message: String(form.get('message')).trim(), author: String(form.get('author')).trim() || 'A neighbour' }
-    if (postOfficeApiEnabled && !idToken) { setCompose(false); setSignInForCompose(true); setShowSignIn(true); setSignInError('Sign in first, then write your note.'); return }
+    const category = String(form.get('category')) as Category | 'offer'
+    const draft: PostOfficeDraft = { category, message: String(form.get('message')).trim(), author: String(form.get('author')).trim() || 'A neighbour', board: community ? 'community' : 'postoffice' }
+    if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS yet. No note was saved.'); setTimeout(() => setToast(''), 3200); setCompose(false); return }
+    if ((community || category === 'help' || category === 'offer') && !idToken) { setCompose(false); setSignInForCompose(true); setShowSignIn(true); setSignInError('Sign in first, then write your request or offer.'); return }
     setCompose(false)
     setMailFlight({ draft, startX: rect.left + rect.width / 2, startY: rect.top + rect.height / 2 })
     document.documentElement.style.scrollBehavior = 'auto'
@@ -375,9 +368,10 @@ function PostOffice({ community = false }: { community?: boolean }) {
   }
   async function likeNote(note: Note) {
     if (note.liked) return
+    if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS. No reaction was saved.'); setTimeout(() => setToast(''), 2800); return }
     if (postOfficeApiEnabled && !remoteEnabled) { setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 2800); return }
     let updated: Note = { ...note, liked: true, likes: note.likes + 1 }
-    if (postOfficeApiEnabled && !idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then like this note.'); return }
+    if (!idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then like this note.'); return }
     if (remoteEnabled) {
       try { updated = await likePostOfficeNote(note.id, idToken) }
       catch (error) { setToast(error instanceof Error ? error.message : 'Could not like this note.'); setTimeout(() => setToast(''), 2800); return }
@@ -387,28 +381,30 @@ function PostOffice({ community = false }: { community?: boolean }) {
   }
   async function sendReply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!opened || !reply.trim()) return
+    if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS. No reply was saved.'); setTimeout(() => setToast(''), 2800); return }
     if (postOfficeApiEnabled && !remoteEnabled) { setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 2800); return }
-    if (postOfficeApiEnabled && !idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then reply to this note.'); return }
+    const requiresSignIn = community || opened.category === 'help' || opened.category === 'offer'
+    if (requiresSignIn && !idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then reply to this request or offer.'); return }
     let updated = { ...opened, replies: [...opened.replies, `${author.trim() || 'A neighbour'}: ${reply.trim()}`] }
     if (remoteEnabled) {
-      try { updated = await replyToPostOfficeNote(opened.id, author.trim() || 'A neighbour', reply.trim(), idToken) }
+      try { updated = await replyToPostOfficeNote(opened.id, author.trim() || 'A neighbour', reply.trim(), idToken, requiresSignIn) }
       catch (error) { setToast(error instanceof Error ? error.message : 'Could not send your reply.'); setTimeout(() => setToast(''), 2800); return }
     }
     setNotes(current => current.map(note => note.id === opened.id ? updated : note)); setOpened(updated); setReply(''); setToast('Your kind reply has been added.'); setTimeout(() => setToast(''), 2800)
   }
-  const title = community ? 'The community board' : 'The Winter Post Office'
-  return <div className="subpage wrap"><section className="subpage-hero post-hero"><div><p className="eyebrow"><Mail size={14} /> A LITTLE SPACE FOR BIG-HEARTED MESSAGES</p><h1>{community ? <>A place to<br />come <em>together.</em></> : <>Send kindness.<br /><em>Receive hope.</em></>}</h1><p className="intro">{community ? 'Notes, wishes, and helping hands from neighbours near and far.' : 'Leave a note, share a little hope, or let someone know they’re not alone. Every note carries a little warmth.'}</p><button className="button button-green" onClick={() => setCompose(true)}>Write a letter <ArrowUpRight size={15} /></button></div><div className="post-hero-art"><div ref={mailboxRef} className={mailboxRattle ? "postbox-shape receiving" : "postbox-shape"}><div className="postbox-cap"/><div className="postbox-slot"/><div className="postbox-symbol">✳</div><small>LETTERS<br />FOR EVERYONE</small></div><span className="postbox-caption">✳ A WARM WELCOME AWAITS</span></div></section>
-    <div className="postoffice-sleigh-row"><span>✳ A LITTLE WINTER MAGIC, ON ITS WAY</span><button className={`postoffice-sleigh${sleighFlying ? ' flying' : ''}`} type="button" onClick={() => setSleighFlying(true)} onAnimationEnd={() => setSleighFlying(false)} aria-label="Send Santa and the reindeer flying across the Post Office"><img src={SantaReindeer} alt="" aria-hidden="true"/></button></div>
+  const title = community ? 'Neighbourhood help exchange' : 'The Winter Post Office'
+  return <div className={`subpage wrap ${community ? 'community-page' : 'postoffice-page'}`}><section className={`subpage-hero post-hero ${community ? 'community-hero' : ''}`}><div><p className="eyebrow">{community ? 'VERIFIED NEIGHBOURS, PRACTICAL HELP' : <><Mail size={14} /> A LITTLE SPACE FOR BIG-HEARTED MESSAGES</>}</p><h1>{community ? <>Give a hand.<br /><em>Ask for help.</em></> : <>Send kindness.<br /><em>Receive hope.</em></>}</h1><p className="intro">{community ? 'Offer something useful or post a request. Sign in so neighbours can see each post comes from a confirmed account.' : 'Leave a note, share a little hope, or let someone know they’re not alone. Choose a kindness category to post or reply without showing your identity.'}</p><button className="button button-green" onClick={() => setCompose(true)}>{community ? 'Post a request or offer' : 'Write an anonymous note'} <ArrowUpRight size={15} /></button></div>{community ? <div className="community-purpose"><h2>Two kinds of posts</h2><p><b>Help wanted</b> — a specific request from a signed-in neighbour.</p><p><b>Things to share</b> — an item or time you can offer, posted from a confirmed account.</p><small>Posts show a verified-account marker. They do not expose your email address.</small></div> : <div className="post-hero-art"><div ref={mailboxRef} className={mailboxRattle ? "postbox-shape receiving" : "postbox-shape"}><div className="postbox-cap"/><div className="postbox-slot"/><div className="postbox-symbol">✳</div><small>LETTERS<br />FOR EVERYONE</small></div><span className="postbox-caption">✳ A WARM WELCOME AWAITS</span></div>}</section>
+    {!community && <div className="postoffice-sleigh-row"><span>✳ A LITTLE WINTER MAGIC, ON ITS WAY</span><button className={`postoffice-sleigh${sleighFlying ? ' flying' : ''}`} type="button" onClick={() => setSleighFlying(true)} onAnimationEnd={() => setSleighFlying(false)} aria-label="Send Santa and the reindeer flying across the Post Office"><img src={SantaReindeer} alt="" aria-hidden="true"/></button></div>}
     <section className="board-area" id="winter-board"><div className="board-title"><div><p className="eyebrow">PINNED WITH A LITTLE LOVE</p><h2>{title}<span>.</span></h2><p>Take a peek at the category. Open a note when it calls to you.</p>{postOfficeApiEnabled && !remoteEnabled && <p className="api-notice">The shared board is offline. Posting, likes, and replies are paused until it reconnects.</p>}</div><div className="board-live"><span className="live-dot" /> THE BOARD IS OPEN</div></div>
-      <div className="board-filters" role="group" aria-label="Filter community notes"><button className={filter === 'all' ? 'filter-chip active' : 'filter-chip'} onClick={() => setFilter('all')}>All notes <span>{notes.length}</span></button>{categoryOrder.map(category => <button key={category} className={`filter-chip ${filter === category ? 'active' : ''}`} onClick={() => setFilter(category)}><i className={`category-dot ${categories[category].color}`} />{categories[category].label}</button>)}</div>
+      <div className="board-filters" role="group" aria-label="Filter community notes"><button className={filter === 'all' ? 'filter-chip active' : 'filter-chip'} onClick={() => setFilter('all')}>{community ? 'All posts' : 'All notes'} <span>{notes.length}</span></button>{boardCategories.map(category => <button key={category} className={`filter-chip ${filter === category ? 'active' : ''}`} onClick={() => setFilter(category)}><i className={`category-dot ${categories[category].color}`} />{categories[category].label}</button>)}</div>
       <div className="cork-board"><div className="cork-texture" aria-hidden="true"/><div className="scattered-notes">{visible.map((note, index) => <button key={note.id} className={`pinned-note paper-${categories[note.category].color}`} onClick={() => setOpened(note)} style={{ '--turn': `${[-5, 3, -2, 4, 1, -4, 5, -1][index % 8]}deg`, '--lift': `${[-8, 11, -4, 8, -11, 4, 10, -6][index % 8]}px`, '--layer': index % 4 } as CSSProperties} aria-label={`Open ${categories[note.category].label} note from ${note.author}`}><span className="pushpin" aria-hidden="true"/><span className="pinned-label"><b>{categories[note.category].icon}</b>{categories[note.category].label}</span><span className="pinned-read">Open to read <ArrowUpRight size={13} /></span></button>)}</div>{visible.length === 0 && <div className="board-empty"><Snowflake /><b>No notes in this corner yet.</b><span>Be the first to leave a little warmth.</span><button onClick={() => setCompose(true)}>Write a note <ArrowRight size={14} /></button></div>}</div>
       <div className="board-bottom-note"><span><Sparkles size={14} /> A little reminder: kindness is always in season.</span><button className="quiet-link" onClick={() => setCompose(true)}>Have something to share? <b>Leave a note <ArrowUpRight size={14} /></b></button></div>
     </section>
     {!community && <section className="post-how"><div><p className="eyebrow">SMALL NOTES, BIG FEELING</p><h2>Kindness finds<br />its way <em>around.</em></h2><p>Pick a colour that feels like you. Write from the heart. Someone out there might need to read it today.</p></div><div className="post-steps"><div><span>01</span><b>Choose your colour</b><small>Ask, encourage, wish, write, or say thanks.</small></div><div><span>02</span><b>Write from the heart</b><small>A few words can mean more than you know.</small></div><div><span>03</span><b>Pin it for everyone</b><small>Your neighbours can open and reply to your note.</small></div></div></section>}
-    <section className="postoffice-winter-wish" aria-label="Interactive winter lights"><div><p className="eyebrow"><Snowflake size={14} /> A LITTLE WINTER MAGIC</p><h2>Make a little <em>wish.</em></h2><p>Tap the picture to make the lights glow.</p></div><button className={`postoffice-wish-tree${wishTreeGlowing ? ' glowing' : ''}`} type="button" onClick={() => setWishTreeGlowing(value => !value)} aria-pressed={wishTreeGlowing} aria-label={wishTreeGlowing ? 'Turn off the winter lights' : 'Light up the winter scene'}><img src={PostOfficeWinterScene} alt="A cozy Christmas scene with glowing lights and ornaments" /><span aria-hidden="true">✦</span></button></section>
+    {!community && <section className="postoffice-winter-wish" aria-label="Interactive winter lights"><div><p className="eyebrow"><Snowflake size={14} /> A LITTLE WINTER MAGIC</p><h2>Make a little <em>wish.</em></h2><p>Tap the picture to make the lights glow.</p></div><button className={`postoffice-wish-tree${wishTreeGlowing ? ' glowing' : ''}`} type="button" onClick={() => setWishTreeGlowing(value => !value)} aria-pressed={wishTreeGlowing} aria-label={wishTreeGlowing ? 'Turn off the winter lights' : 'Light up the winter scene'}><img src={PostOfficeWinterScene} alt="A cozy Christmas scene with glowing lights and ornaments" /><span aria-hidden="true">✦</span></button></section>}
     {mailFlight && <div ref={flightLetterRef} className="post-letter-flight" aria-hidden="true"><div className="post-letter-paper"><span className="post-letter-stamp">✦</span><small>ALORA WINTER POST</small><b>Dear neighbours,</b><i/><i/><i/></div></div>}
     {showSignIn && <SignInModal title="Sign in to the Post Office." onClose={() => setShowSignIn(false)} onSignedIn={() => { setShowSignIn(false); if (signInForCompose) setCompose(true) }} error={signInError} setError={setSignInError} />}
-    {compose && <Modal title="Write a letter to a neighbour." subtitle="A few words can make someone’s day." onClose={() => setCompose(false)}><form className="modal-form letter-form" onSubmit={postNote}><label>Choose a letter colour<select name="category">{categoryOrder.map(category => <option value={category} key={category}>{categories[category].icon} &nbsp; {categories[category].label}</option>)}</select></label><label>Your letter<textarea name="message" required maxLength={280} placeholder="Dear neighbours…" rows={5} /><small>Keep it kind and considerate · up to 280 characters</small></label><label>Sign your letter <span className="optional">(optional)</span><input name="author" maxLength={32} placeholder="A friendly neighbour" /></label><button className="button button-green" type="submit">Seal & send letter <ArrowUpRight size={15} /></button></form></Modal>}
+    {compose && <Modal title={community ? 'Post to the help exchange.' : 'Write a letter to a neighbour.'} subtitle={community ? 'Your email stays private; the post carries a verified-account marker.' : 'Kindness, wishes, gratitude, and open letters can be posted anonymously. Help requests need a confirmed account.'} onClose={() => setCompose(false)}><form className="modal-form letter-form" onSubmit={postNote}><label>{community ? 'What are you posting?' : 'Choose a note category'}<select name="category">{boardCategories.map(category => <option value={category} key={category}>{categories[category].icon} &nbsp; {categories[category].label}</option>)}</select></label><label>{community ? 'Details' : 'Your message'}<textarea name="message" required maxLength={280} placeholder={community ? 'Describe what you need or can offer…' : 'Dear neighbours…'} rows={5} /><small>{community ? 'Be specific, kind, and safe · up to 280 characters' : 'No account or name is needed for kindness notes · up to 280 characters'}</small></label>{community && <label>Display name<input name="author" maxLength={32} placeholder="Your name" required /></label>}{!community && <label>Sign your letter <span className="optional">(optional)</span><input name="author" maxLength={32} placeholder="A friendly neighbour" /></label>}<button className="button button-green" type="submit">{community ? 'Post to the board' : 'Seal & send letter'} <ArrowUpRight size={15} /></button></form></Modal>}
     {opened && <Modal title={categories[opened.category].label} subtitle={`Pinned by ${opened.author} · ${opened.date}`} onClose={() => setOpened(null)}><div className={`opened-paper paper-${categories[opened.category].color}`}><span className="opened-paper-pin"/><p>{opened.message}</p></div><div className="opened-note-toolbar"><button className={`like-note${opened.liked ? ' liked' : ''}`} onClick={() => likeNote(opened)} aria-pressed={Boolean(opened.liked)} aria-label={opened.liked ? 'Unlike this note' : 'Like this note'}><Heart size={16} fill={opened.liked ? 'currentColor' : 'none'} /> {opened.likes} kind thoughts</button><span>{opened.replies.length ? `${opened.replies.length} ${opened.replies.length === 1 ? 'reply' : 'replies'}` : 'A little reply can mean a lot'}</span></div>{opened.replies.map((item, index) => <p className="posted-reply" key={index}>{item}</p>)}<form className="reply-form" onSubmit={sendReply}><label htmlFor="reply-note">Send a little reply</label><textarea id="reply-note" value={reply} onChange={event => setReply(event.target.value)} placeholder={opened.category === 'help' ? 'I’d love to help…' : 'Leave a kind thought…'} rows={2} required maxLength={180} /><div className="reply-row"><input aria-label="Your name" placeholder="Your name (optional)" value={author} onChange={event => setAuthor(event.target.value)} /><button className="button button-green" type="submit">Send <Send size={14} /></button></div></form></Modal>}
     {toast && <div className="toast-message" role="status">{toast}<Check size={15} /></div>}
   </div>
@@ -416,21 +412,26 @@ function PostOffice({ community = false }: { community?: boolean }) {
 
 function Impact() {
   const [joined, setJoined] = useState(false)
+  const [summary, setSummary] = useState<Awaited<ReturnType<typeof fetchImpactSummary>> | null>(null)
+  const [summaryError, setSummaryError] = useState('')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  useEffect(() => {
+    if (!impactApiEnabled) return
+    fetchImpactSummary().then(setSummary).catch(issue => setSummaryError(issue instanceof Error ? issue.message : 'Could not load live impact totals.'))
+  }, [])
   async function join(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setError(''); setMessage('')
     const email = String(new FormData(event.currentTarget).get('email'))
     if (subscriptionsApiEnabled) {
       try { setMessage(await subscribeToUpdates(email)); setJoined(true) }
       catch (issue) { setError(issue instanceof Error ? issue.message : 'Could not add you to the update list.') }
-    } else {
-      setJoined(true); setMessage('Sample mode: this signup is only shown on this device and was not sent to Alora.')
-    }
+    } else setError('The shared email signup API is not connected yet. Your email was not saved.')
   }
   return <div className="subpage wrap"><section className="subpage-hero impact-hero"><div><p className="eyebrow"><Sparkles size={14} /> LITTLE THINGS, TOGETHER</p><h1>Look what<br />we can <em>do.</em></h1><p className="intro">Every meal shared, every note opened, every time someone shows up. This is what a community looks like.</p><a className="button button-green" href="#community-story">See how it adds up <ArrowDown size={15} /></a></div><div className="impact-illustration"><div className="impact-wreath">✳<small>GIVE<br />A LITTLE</small></div><div className="impact-flourish">together<br /><em>is warmer</em></div></div></section>
+    <section className="impact-stats live-impact-stats"><div><b>{summary?.availableOfferings ?? '—'}</b><small>Food offerings available now</small></div><div><b>{summary?.activeClaims ?? '—'}</b><small>Pickups currently reserved</small></div><div><b>{summary?.completedRescues ?? '—'}</b><small>Pickups marked complete</small></div></section>{summaryError && <p className="api-notice" role="status">Live totals unavailable: {summaryError}</p>}{!summary && !summaryError && <p className="api-notice" role="status">{impactApiEnabled ? 'Loading live totals from AWS…' : 'Live impact totals are not connected to AWS yet.'}</p>}<p className="impact-count-note">These are real donation records from the shared AWS database. Each count represents an offering or pickup, not an estimated number of meals or people reached.</p>
     <section className="impact-story" id="community-story"><div className="story-illustration"><img className="story-tree-art" src={HolidayTree} alt="" aria-hidden="true"/><img className="story-snowman" src={Snowman} alt="" aria-hidden="true"/></div><div><p className="eyebrow">IT STARTS CLOSE TO HOME</p><h2>Warmth is something<br />we <em>make together.</em></h2><p>Alora brings neighbours, local food partners, and caring community members together. A shared meal can ease a hard week. A thoughtful note can remind someone they’re seen. Small gestures become a culture of care.</p><p>We’re still growing, and every neighbour who joins makes the circle a little wider.</p><Link className="button button-green" to="/foodshare">Be part of it <ArrowUpRight size={15} /></Link></div></section>
-    <section className="join-card"><div><p className="eyebrow">THERE’S A PLACE FOR YOU HERE</p><h2>{joined ? (subscriptionsApiEnabled ? 'You’re on the list.' : 'Signup preview complete.') : 'Come be a good neighbour.'}</h2><p>{joined ? (subscriptionsApiEnabled ? 'Your email was added to Alora’s opt-in list. Email updates are not being sent automatically yet.' : 'This was only a local preview; Alora did not receive your email.') : 'Hear about community gatherings, food shares, and little ways to help. Signing up stores your email as an opt-in; updates are not sent automatically yet.'}</p>{message && <p className="api-notice" role="status">{message}</p>}{error && <p className="api-notice" role="alert">{error}</p>}</div>{joined ? <span className="joined-check"><Check size={24} /></span> : <form onSubmit={join}><label className="visually-hidden" htmlFor="join-email">Your email address</label><input id="join-email" name="email" type="email" required placeholder="Your email address"/><button className="button button-green" type="submit">Count me in <ArrowUpRight size={15} /></button></form>}</section>
+    <section className="join-card"><div><p className="eyebrow">THERE’S A PLACE FOR YOU HERE</p><h2>{joined ? 'You’re on the list.' : 'Come be a good neighbour.'}</h2><p>{joined ? 'Your email was added to Alora’s opt-in list. Email updates are not being sent automatically yet.' : 'Hear about community gatherings, food shares, and little ways to help. Signing up stores your email as an opt-in; updates are not sent automatically yet.'}</p>{message && <p className="api-notice" role="status">{message}</p>}{error && <p className="api-notice" role="alert">{error}</p>}</div>{joined ? <span className="joined-check"><Check size={24} /></span> : subscriptionsApiEnabled ? <form onSubmit={join}><label className="visually-hidden" htmlFor="join-email">Your email address</label><input id="join-email" name="email" type="email" required placeholder="Your email address"/><button className="button button-green" type="submit">Count me in <ArrowUpRight size={15} /></button></form> : <p className="api-notice">Email signup isn’t connected; no email has been saved.</p>}</section>
   </div>
 }
 
@@ -438,7 +439,7 @@ function NotFound() { return <section className="not-found wrap"><Snowflake size
 
 function AppShell() {
   const { pathname } = useLocation()
-  return <div className={pathname === '/' ? 'site-shell home-shell' : 'site-shell'}><div className="snow-overlay" aria-hidden="true"/><Header /><main><Routes><Route path="/" element={<Home />} /><Route path="/foodshare" element={<FoodShare />} /><Route path="/postoffice" element={<PostOffice />} /><Route path="/board" element={<PostOffice community />} /><Route path="/impact" element={<Impact />} /><Route path="*" element={<NotFound />} /></Routes></main><Footer /></div>
+  return <div className={pathname === '/' ? 'site-shell home-shell' : 'site-shell'}><div className="snow-overlay" aria-hidden="true"/><Header /><main><Routes><Route path="/" element={<Home />} /><Route path="/foodshare" element={<FoodShare />} /><Route path="/winter-wedding-rescue" element={<WinterWeddingRescue />} /><Route path="/postoffice" element={<PostOffice />} /><Route path="/board" element={<PostOffice community />} /><Route path="/impact" element={<Impact />} /><Route path="*" element={<NotFound />} /></Routes></main><Footer /></div>
 }
 
 export default function App() { return <AuthProvider><AppShell /></AuthProvider> }

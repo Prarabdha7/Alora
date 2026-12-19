@@ -63,6 +63,9 @@ def validate_donation(payload):
     safety_notes = payload.get("safetyNotes", "")
     if not isinstance(safety_notes, str) or len(safety_notes) > 1000:
         raise ValidationError("safetyNotes must be a string of at most 1000 characters")
+    rescue_priority = payload.get("rescuePriority")
+    if (payload["sourceType"] == "wedding" and rescue_priority not in {"urgent", "same-day", "next-day"}) or (rescue_priority is not None and payload["sourceType"] != "wedding"):
+        raise ValidationError("rescuePriority is only valid for wedding offerings and must be urgent, same-day, or next-day")
     allergens = payload.get("allergens", [])
     if not isinstance(allergens, list) or len(allergens) > 30 or any(not isinstance(item, str) or not item.strip() or len(item) > 80 for item in allergens):
         raise ValidationError("allergens must be a list of at most 30 non-empty strings")
@@ -85,6 +88,7 @@ def validate_donation(payload):
         "dietaryTags": [item.strip() for item in dietary_tags],
         "location": normalized_location,
         "locationKey": location_key,
+        **({"rescuePriority": rescue_priority} if rescue_priority else {}),
     }
 
 
@@ -142,6 +146,9 @@ def list_donations(parameters):
         raise ValidationError("status is not supported")
     region = parameters.get("region")
     locality = parameters.get("locality")
+    source_type = parameters.get("sourceType")
+    if source_type is not None and source_type not in SOURCE_TYPES:
+        raise ValidationError("sourceType is not supported")
     if bool(region) != bool(locality):
         raise ValidationError("region and locality must be provided together")
     if region and (len(region) > 100 or len(locality) > 100):
@@ -154,34 +161,100 @@ def list_donations(parameters):
     if not 1 <= limit <= 100:
         raise ValidationError("limit must be an integer between 1 and 100")
     exclusive_start_key = decode_token(parameters.get("nextToken"))
+    source_filter = source_type is not None
+    now = datetime.now(timezone.utc).isoformat()
     if region:
         location_key = f"{region.strip().casefold()}#{locality.strip().casefold()}"
-        result = table().query(
+        if status == "available":
+            sort_condition = "#statusDeadline BETWEEN :from_deadline AND :to_deadline"
+            sort_values = {":from_deadline": f"{status}#{now}", ":to_deadline": f"{status}#\uffff"}
+        else:
+            sort_condition = "begins_with(#statusDeadline, :prefix)"
+            sort_values = {":prefix": f"{status}#"}
+        query_args = dict(
             IndexName="LocationStatusDeadlineIndex",
-            KeyConditionExpression="#location = :location AND begins_with(#statusDeadline, :prefix)",
-            ExpressionAttributeNames={"#location": "locationKey", "#statusDeadline": "statusDeadlineKey"},
-            ExpressionAttributeValues={":location": location_key, ":prefix": f"{status}#"},
+            KeyConditionExpression=f"#location = :location AND {sort_condition}",
+            ExpressionAttributeNames={"#location": "locationKey", "#statusDeadline": "statusDeadlineKey", "#sourceType": "sourceType"},
+            ExpressionAttributeValues={":location": location_key, **sort_values, ":sourceType": source_type or ""},
             Limit=limit,
             ScanIndexForward=True,
-            **({"ExclusiveStartKey": exclusive_start_key} if exclusive_start_key else {}),
         )
+        if source_filter:
+            query_args["FilterExpression"] = "#sourceType = :sourceType"
+        else:
+            query_args["ExpressionAttributeNames"].pop("#sourceType")
+            query_args["ExpressionAttributeValues"].pop(":sourceType")
+        if exclusive_start_key:
+            query_args["ExclusiveStartKey"] = exclusive_start_key
+        result = table().query(**query_args)
     else:
-        result = table().query(
+        key_condition = "#status = :status AND #deadline > :now" if status == "available" else "#status = :status"
+        query_values = {":status": status, ":now": now, ":sourceType": source_type or ""}
+        query_names = {"#status": "status", "#deadline": "collectionDeadline", "#sourceType": "sourceType"}
+        if status != "available":
+            query_values.pop(":now")
+            query_names.pop("#deadline")
+        query_args = dict(
             IndexName="StatusDeadlineIndex",
-            KeyConditionExpression="#status = :status",
-            ExpressionAttributeNames={"#status": "status"},
-            ExpressionAttributeValues={":status": status},
+            KeyConditionExpression=key_condition,
+            ExpressionAttributeNames=query_names,
+            ExpressionAttributeValues=query_values,
             Limit=limit,
             ScanIndexForward=True,
-            **({"ExclusiveStartKey": exclusive_start_key} if exclusive_start_key else {}),
         )
+        if source_filter:
+            query_args["FilterExpression"] = "#sourceType = :sourceType"
+        else:
+            query_args["ExpressionAttributeNames"].pop("#sourceType")
+            query_args["ExpressionAttributeValues"].pop(":sourceType")
+        if exclusive_start_key:
+            query_args["ExclusiveStartKey"] = exclusive_start_key
+        result = table().query(**query_args)
     public_fields = {
         "donationId", "title", "sourceType", "category", "quantity", "unit", "preparedAt",
         "collectionDeadline", "storageMethod", "safetyNotes", "allergens", "dietaryTags",
-        "location", "status", "createdAt", "updatedAt",
+        "location", "status", "createdAt", "updatedAt", "rescuePriority",
     }
     items = [{key: value for key, value in item.items() if key in public_fields} for item in result.get("Items", [])]
     return {"items": items, "nextToken": encode_token(result.get("LastEvaluatedKey"))}
+
+
+def count_status(status, source_type=None):
+    count = 0
+    start_key = None
+    while True:
+        args = {
+            "IndexName": "StatusDeadlineIndex",
+            "KeyConditionExpression": "#status = :status" + (" AND #deadline > :now" if status == "available" else ""),
+            "ExpressionAttributeNames": {"#status": "status"},
+            "ExpressionAttributeValues": {":status": status},
+            "Select": "COUNT",
+        }
+        if status == "available":
+            args["ExpressionAttributeNames"]["#deadline"] = "collectionDeadline"
+            args["ExpressionAttributeValues"][":now"] = datetime.now(timezone.utc).isoformat()
+        if source_type:
+            args["FilterExpression"] = "#sourceType = :sourceType"
+            args["ExpressionAttributeNames"]["#sourceType"] = "sourceType"
+            args["ExpressionAttributeValues"][":sourceType"] = source_type
+        if start_key:
+            args["ExclusiveStartKey"] = start_key
+        result = table().query(**args)
+        count += result.get("Count", 0)
+        start_key = result.get("LastEvaluatedKey")
+        if not start_key:
+            return count
+
+
+def impact_summary():
+    return {
+        "availableOfferings": count_status("available"),
+        "activeClaims": count_status("claimed"),
+        "completedRescues": count_status("delivered"),
+        "weddingRescues": count_status("delivered", "wedding"),
+        "weddingOfferings": count_status("available", "wedding") + count_status("claimed", "wedding") + count_status("delivered", "wedding"),
+        "updatedAt": datetime.now(timezone.utc).isoformat(),
+    }
 
 
 def user_id(event):
@@ -201,6 +274,18 @@ def list_my_donations(subject):
     result = table().query(
         IndexName="DonorCreatedAtIndex",
         KeyConditionExpression=Key("donorUserId").eq(subject),
+        ScanIndexForward=False,
+        Limit=100,
+    )
+    return {"items": result.get("Items", [])}
+
+
+def list_my_claims(subject):
+    from boto3.dynamodb.conditions import Key
+
+    result = table().query(
+        IndexName="ClaimantClaimedAtIndex",
+        KeyConditionExpression=Key("claimedByUserId").eq(subject),
         ScanIndexForward=False,
         Limit=100,
     )
@@ -243,9 +328,60 @@ def create_interest(event, donation_id, subject):
         )
         return response(201, {"message": "Your interest was shared with the offering owner."})
     except Exception as error:
+        if getattr(error, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return response(200, {"message": "Your interest was already shared with the offering owner."})
+        raise
+
+
+def claim_donation(event, donation_id, subject):
+    claims = user_claims(event)
+    if claims.get("email_verified") not in (True, "true"):
+        return response(403, {"error": {"code": "VERIFIED_EMAIL_REQUIRED", "message": "Confirm your email before claiming food."}})
+    try:
+        payload = json.loads(event.get("body") or "{}")
+    except json.JSONDecodeError:
+        return response(400, {"error": {"code": "INVALID_REQUEST", "message": "Request body must be valid JSON"}})
+    claim_type = payload.get("claimType") if isinstance(payload, dict) else None
+    if claim_type not in {"individual", "ngo"}:
+        return response(400, {"error": {"code": "INVALID_REQUEST", "message": "Choose individual or NGO claim type."}})
+    groups = claims.get("cognito:groups", [])
+    if isinstance(groups, str):
+        groups = [groups]
+    if claim_type == "ngo" and "VerifiedNGOs" not in groups:
+        return response(403, {"error": {"code": "NGO_NOT_VERIFIED", "message": "Only verified NGO accounts can claim as an NGO."}})
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        result = table().update_item(
+            Key={"donationId": donation_id},
+            UpdateExpression="SET #status = :claimed, statusDeadlineKey = :sort_key, claimedByUserId = :claimant, claimantEmail = :email, claimType = :claim_type, claimedAt = :now, updatedAt = :now",
+            ConditionExpression="#status = :available AND collectionDeadline > :now AND donorUserId <> :claimant",
+            ExpressionAttributeNames={"#status": "status"},
+            ExpressionAttributeValues={":claimed": "claimed", ":available": "available", ":sort_key": f"claimed#{now}", ":claimant": subject, ":email": claims["email"], ":claim_type": claim_type, ":now": now},
+            ReturnValues="ALL_NEW",
+        )
+        return response(200, {"donation": result["Attributes"]})
+    except Exception as error:
+        if getattr(error, "response", {}).get("Error", {}).get("Code") == "ConditionalCheckFailedException":
+            return response(409, {"error": {"code": "NOT_AVAILABLE", "message": "This offering has already been claimed or is no longer available."}})
+        raise
+
+
+def complete_claim(event, donation_id, subject):
+    now = datetime.now(timezone.utc).isoformat()
+    try:
+        result = table().update_item(
+            Key={"donationId": donation_id},
+            UpdateExpression="SET #status = :delivered, statusDeadlineKey = :sort_key, updatedAt = :now, deliveredAt = :now",
+            ConditionExpression="#status = :claimed AND (donorUserId = :subject OR claimedByUserId = :subject)",
+            ExpressionAttributeNames={"#status": "status"},
+            ExpressionAttributeValues={":delivered": "delivered", ":claimed": "claimed", ":sort_key": f"delivered#{now}", ":subject": subject, ":now": now},
+            ReturnValues="ALL_NEW",
+        )
+        return response(200, {"donation": result["Attributes"]})
+    except Exception as error:
         from botocore.exceptions import ClientError
         if isinstance(error, ClientError) and error.response.get("Error", {}).get("Code") == "ConditionalCheckFailedException":
-            return response(200, {"message": "Your interest was already shared with the offering owner."})
+            return response(409, {"error": {"code": "NOT_CLAIMED", "message": "This offering has not been claimed or you are not involved."}})
         raise
 
 
@@ -258,6 +394,10 @@ def handler(event, context):
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         return response(200, list_my_donations(subject))
+    if method == "GET" and path == "/donations/claimed":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
+        return response(200, list_my_claims(subject))
     if method == "POST" and path == "/donations/{donationId}/interests":
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
@@ -266,6 +406,40 @@ def handler(event, context):
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         return donation_interests(params.get("donationId"), subject)
+    if method == "POST" and path == "/donations/{donationId}/claim":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
+        return claim_donation(event, params.get("donationId"), subject)
+    if method == "POST" and path == "/donations/{donationId}/complete":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
+        return complete_claim(event, params.get("donationId"), subject)
+    if method == "POST" and path == "/ngo-applications":
+        if not subject:
+            return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign in before applying for NGO verification."}})
+        claims = user_claims(event)
+        if claims.get("email_verified") not in (True, "true"):
+            return response(403, {"error": {"code": "VERIFIED_EMAIL_REQUIRED", "message": "Confirm your email before applying."}})
+        try:
+            application = json.loads(event.get("body") or "{}")
+        except json.JSONDecodeError:
+            return response(400, {"error": {"code": "INVALID_APPLICATION", "message": "Request body must be valid JSON."}})
+        fields = {"organizationName": 120, "registrationId": 100, "region": 100, "contactName": 100}
+        if not isinstance(application, dict) or any(not isinstance(application.get(key), str) or not application[key].strip() or len(application[key]) > max_len for key, max_len in fields.items()):
+            return response(400, {"error": {"code": "INVALID_APPLICATION", "message": "Provide the organization name, registration ID, region, and contact name."}})
+        website = application.get("website", "")
+        if not isinstance(website, str) or len(website) > 200:
+            return response(400, {"error": {"code": "INVALID_APPLICATION", "message": "Website must be a text address of at most 200 characters."}})
+        application_id = str(uuid.uuid4())
+        now = datetime.now(timezone.utc).isoformat()
+        import boto3
+        boto3.resource("dynamodb").Table(os.environ["NGO_APPLICATIONS_TABLE"]).put_item(Item={
+            "applicationId": application_id, "userId": subject, "email": claims.get("email", ""),
+            "organizationName": application["organizationName"].strip(), "registrationId": application["registrationId"].strip(),
+            "region": application["region"].strip(), "contactName": application["contactName"].strip(),
+            "website": website.strip(), "status": "pending", "createdAt": now,
+        }, ConditionExpression="attribute_not_exists(applicationId)")
+        return response(201, {"applicationId": application_id, "status": "pending", "message": "Application submitted for manual review."})
     if method == "POST":
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
@@ -277,11 +451,16 @@ def handler(event, context):
             return response(400, {"error": {"code": "INVALID_REQUEST", "message": message}})
         now = datetime.now(timezone.utc).isoformat()
         donation.update({"donationId": str(uuid.uuid4()), "donorUserId": subject, "status": "available", "statusDeadlineKey": f"available#{donation['collectionDeadline']}", "createdAt": now, "updatedAt": now})
+        identity = user_claims(event)
+        if identity.get("email") and identity.get("email_verified") in (True, "true"):
+            donation["donorEmail"] = identity["email"]
         table().put_item(Item=donation)
         return response(201, donation)
     if method == "GET":
         donation_id = (event.get("pathParameters") or {}).get("donationId")
         if not donation_id:
+            if path == "/impact":
+                return response(200, impact_summary())
             try:
                 return response(200, list_donations(event.get("queryStringParameters")))
             except ValidationError as error:
@@ -289,7 +468,9 @@ def handler(event, context):
         if not subject:
             return response(401, {"error": {"code": "UNAUTHORIZED", "message": "Sign-in is required"}})
         result = table().get_item(Key={"donationId": donation_id}).get("Item")
-        if result is None or result.get("donorUserId") != subject:
+        if result is None or subject not in {result.get("donorUserId"), result.get("claimedByUserId")}:
             return response(404, {"error": {"code": "NOT_FOUND", "message": "Donation not found"}})
+        if result.get("donorUserId") != subject:
+            result = {key: value for key, value in result.items() if key != "donorUserId"}
         return response(200, result)
     return response(405, {"error": {"code": "METHOD_NOT_ALLOWED", "message": "Method not allowed"}})

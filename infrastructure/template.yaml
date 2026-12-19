@@ -57,6 +57,12 @@ Resources:
         - ALLOW_USER_SRP_AUTH
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
+  VerifiedNGOs:
+    Type: AWS::Cognito::UserPoolGroup
+    Properties:
+      GroupName: VerifiedNGOs
+      Description: Manually reviewed NGO accounts allowed to claim food as organizations
+      UserPoolId: !Ref AloraUserPool
   DonationsTable:
     Type: AWS::DynamoDB::Table
     DeletionPolicy: Retain
@@ -78,6 +84,10 @@ Resources:
         - AttributeName: donorUserId
           AttributeType: S
         - AttributeName: createdAt
+          AttributeType: S
+        - AttributeName: claimedByUserId
+          AttributeType: S
+        - AttributeName: claimedAt
           AttributeType: S
       KeySchema:
         - AttributeName: donationId
@@ -104,6 +114,14 @@ Resources:
             - AttributeName: donorUserId
               KeyType: HASH
             - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+        - IndexName: ClaimantClaimedAtIndex
+          KeySchema:
+            - AttributeName: claimedByUserId
+              KeyType: HASH
+            - AttributeName: claimedAt
               KeyType: RANGE
           Projection:
             ProjectionType: ALL
@@ -169,6 +187,21 @@ Resources:
             ProjectionType: ALL
       SSESpecification:
         SSEEnabled: true
+  NGOApplicationsTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      DeletionProtectionEnabled: true
+      AttributeDefinitions:
+        - AttributeName: applicationId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: applicationId
+          KeyType: HASH
+      SSESpecification:
+        SSEEnabled: true
   PostOfficeApi:
     Type: AWS::Serverless::Api
     Properties:
@@ -203,6 +236,12 @@ Resources:
             Method: post
             Auth:
               Authorizer: AloraCognitoAuthorizer
+        CreateAnonymousNote:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PostOfficeApi
+            Path: /notes/anonymous
+            Method: post
         LikeNote:
           Type: Api
           Properties:
@@ -219,6 +258,12 @@ Resources:
             Method: post
             Auth:
               Authorizer: AloraCognitoAuthorizer
+        ReplyToPublicNote:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PostOfficeApi
+            Path: /notes/{id}/public-replies
+            Method: post
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -240,11 +285,14 @@ Resources:
         Variables:
           DONATIONS_TABLE: !Ref DonationsTable
           DONATION_INTERESTS_TABLE: !Ref DonationInterestsTable
+          NGO_APPLICATIONS_TABLE: !Ref NGOApplicationsTable
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref DonationsTable
         - DynamoDBCrudPolicy:
             TableName: !Ref DonationInterestsTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref NGOApplicationsTable
       Events:
         CreateDonation:
           Type: Api
@@ -265,10 +313,22 @@ Resources:
             Method: get
             Auth:
               Authorizer: AloraCognitoAuthorizer
+        ImpactSummary:
+          Type: Api
+          Properties:
+            Path: /impact
+            Method: get
         ListMyDonations:
           Type: Api
           Properties:
             Path: /donations/mine
+            Method: get
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        ListMyClaims:
+          Type: Api
+          Properties:
+            Path: /donations/claimed
             Method: get
             Auth:
               Authorizer: AloraCognitoAuthorizer
@@ -284,6 +344,27 @@ Resources:
           Properties:
             Path: /donations/{donationId}/interests
             Method: get
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        ClaimDonation:
+          Type: Api
+          Properties:
+            Path: /donations/{donationId}/claim
+            Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        CompleteDonation:
+          Type: Api
+          Properties:
+            Path: /donations/{donationId}/complete
+            Method: post
+            Auth:
+              Authorizer: AloraCognitoAuthorizer
+        ApplyForNGOVerification:
+          Type: Api
+          Properties:
+            Path: /ngo-applications
+            Method: post
             Auth:
               Authorizer: AloraCognitoAuthorizer
   SubscriptionRestApi:
@@ -318,6 +399,21 @@ Resources:
             Path: /subscriptions
             Method: post
 Outputs:
+  DonationsTableName:
+    Description: Shared FoodShare donation records
+    Value: !Ref DonationsTable
+  PostOfficeTableName:
+    Description: Shared Post Office and Community Board messages
+    Value: !Ref PostOfficeTable
+  NgoApplicationsTableName:
+    Description: Private pending NGO verification applications
+    Value: !Ref NGOApplicationsTable
+  ImpactApi:
+    Description: Verified impact counts endpoint URL
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/impact
+  NgoApplicationsApi:
+    Description: NGO verification applications API
+    Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/ngo-applications
   SubscriptionsApi:
     Description: Email signup endpoint URL
     Value: !Sub https://${SubscriptionRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/subscriptions

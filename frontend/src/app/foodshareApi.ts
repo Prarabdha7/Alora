@@ -14,9 +14,12 @@ export type Donation = {
   location: { locality: string; region: string }
   status: string
   createdAt: string
+  rescuePriority?: 'urgent' | 'same-day' | 'next-day'
+  claimantEmail?: string
+  donorEmail?: string
 }
 
-export type DonationDraft = Omit<Donation, 'donationId' | 'status' | 'createdAt'>
+export type DonationDraft = Omit<Donation, 'donationId' | 'status' | 'createdAt' | 'claimantEmail' | 'donorEmail'>
 
 type DonationList = { items: Donation[]; nextToken: string | null }
 
@@ -25,6 +28,43 @@ const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID || ''
 const region = import.meta.env.VITE_COGNITO_REGION || ''
 
 export const donationsApiEnabled = Boolean(apiBase)
+
+export type CognitoSession = { idToken: string; accessToken: string }
+async function cognitoRequest<T>(target: string, payload: Record<string, unknown>): Promise<T> {
+  if (!clientId || !region) throw new Error('Cognito is not configured for this frontend yet.')
+  const response = await fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}` },
+    body: JSON.stringify({ ClientId: clientId, ...payload }),
+  })
+  const data = await response.json().catch(() => ({}))
+  if (!response.ok) throw new Error(data.message || 'Cognito request failed.')
+  return data as T
+}
+
+export async function register(email: string, password: string, fullName: string) {
+  return cognitoRequest<{ CodeDeliveryDetails?: { Destination?: string } }>('SignUp', {
+    Username: email, Password: password,
+    UserAttributes: [{ Name: 'email', Value: email }, { Name: 'name', Value: fullName }],
+  })
+}
+
+export async function confirmRegistration(email: string, code: string) {
+  return cognitoRequest('ConfirmSignUp', { Username: email, ConfirmationCode: code })
+}
+
+export async function signIn(email: string, password: string): Promise<CognitoSession> {
+  const data = await cognitoRequest<{ AuthenticationResult?: { IdToken?: string; AccessToken?: string } }>('InitiateAuth', {
+    AuthFlow: 'USER_PASSWORD_AUTH', AuthParameters: { USERNAME: email, PASSWORD: password },
+  })
+  const result = data?.AuthenticationResult
+  if (!result?.IdToken || !result.AccessToken) throw new Error('Cognito did not return a sign-in session. Try again.')
+  return { idToken: result.IdToken, accessToken: result.AccessToken }
+}
+
+export async function signOut(accessToken: string) {
+  return cognitoRequest('GlobalSignOut', { AccessToken: accessToken })
+}
 
 async function apiRequest<T>(url: string, idToken: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', Authorization: idToken, ...init?.headers } })
@@ -40,12 +80,13 @@ async function readResponse<T>(response: Response): Promise<T> {
   return data as T
 }
 
-export async function fetchDonations(): Promise<Donation[]> {
+export async function fetchDonations(filters: { sourceType?: string } = {}): Promise<Donation[]> {
   const items: Donation[] = []
   let nextToken: string | null = null
   const seenTokens = new Set<string>()
   do {
     const query = new URLSearchParams({ limit: '100' })
+    if (filters.sourceType) query.set('sourceType', filters.sourceType)
     if (nextToken) query.set('nextToken', nextToken)
     const response = await fetch(`${apiBase}?${query}`)
     const page = await readResponse<DonationList>(response)
@@ -71,6 +112,11 @@ export async function fetchMyDonations(idToken: string): Promise<Donation[]> {
   return data.items
 }
 
+export async function fetchMyClaims(idToken: string): Promise<Donation[]> {
+  const data = await apiRequest<{ items: Donation[] }>(`${apiBase}/claimed`, idToken)
+  return data.items
+}
+
 export async function expressDonationInterest(donationId: string, idToken: string): Promise<string> {
   const data = await apiRequest<{ message: string }>(`${apiBase}/${encodeURIComponent(donationId)}/interests`, idToken, {
     method: 'POST', body: JSON.stringify({ shareEmail: true }),
@@ -84,23 +130,21 @@ export async function fetchDonationInterests(donationId: string, idToken: string
   return data.interests
 }
 
-export async function signIn(email: string, password: string): Promise<string> {
-  if (!clientId || !region) throw new Error('Cognito is not configured for this frontend yet.')
-  const response = await fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-amz-json-1.1',
-      'X-Amz-Target': 'AWSCognitoIdentityProviderService.InitiateAuth',
-    },
-    body: JSON.stringify({
-      AuthFlow: 'USER_PASSWORD_AUTH',
-      ClientId: clientId,
-      AuthParameters: { USERNAME: email, PASSWORD: password },
-    }),
+export async function claimDonation(donationId: string, idToken: string, claimType: 'individual' | 'ngo') {
+  return apiRequest<{ donation: Donation }>(`${apiBase}/${encodeURIComponent(donationId)}/claim`, idToken, {
+    method: 'POST', body: JSON.stringify({ claimType }),
   })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.message || 'Sign-in failed. Check your email and password.')
-  const idToken = data?.AuthenticationResult?.IdToken
-  if (!idToken) throw new Error('Cognito did not return a sign-in token. Try signing in again.')
-  return idToken
+}
+
+export async function completeDonation(donationId: string, idToken: string) {
+  return apiRequest<{ donation: Donation }>(`${apiBase}/${encodeURIComponent(donationId)}/complete`, idToken, {
+    method: 'POST', body: JSON.stringify({}),
+  })
+}
+
+export type NgoApplication = { organizationName: string; registrationId: string; region: string; website?: string; contactName: string }
+export async function submitNgoApplication(application: NgoApplication, idToken: string) {
+  return apiRequest<{ applicationId: string; status: 'pending' }>(`${apiBase}/ngo-applications`, idToken, {
+    method: 'POST', body: JSON.stringify(application),
+  })
 }
