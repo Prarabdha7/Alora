@@ -1,12 +1,81 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Transform: AWS::Serverless-2016-10-31
-Description: Alora serverless API foundation
+Description: Alora health API and Post Office backend foundation
 Globals:
   Function:
     Runtime: python3.12
     Timeout: 5
     MemorySize: 128
 Resources:
+  PostOfficeTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: id
+          AttributeType: S
+        - AttributeName: board
+          AttributeType: S
+        - AttributeName: createdAt
+          AttributeType: S
+      KeySchema:
+        - AttributeName: id
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: BoardCreatedAtIndex
+          KeySchema:
+            - AttributeName: board
+              KeyType: HASH
+            - AttributeName: createdAt
+              KeyType: RANGE
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+  PostOfficeApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: Prod
+      Cors:
+        AllowOrigin: "'*'"
+        AllowHeaders: "'content-type'"
+        AllowMethods: "'GET,POST,OPTIONS'"
+  PostOfficeFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: ../backend/functions/postoffice/
+      Handler: app.handler
+      Environment:
+        Variables:
+          POSTOFFICE_TABLE: !Ref PostOfficeTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref PostOfficeTable
+      Events:
+        ListNotes:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PostOfficeApi
+            Path: /notes
+            Method: get
+        CreateNote:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PostOfficeApi
+            Path: /notes
+            Method: post
+        LikeNote:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PostOfficeApi
+            Path: /notes/{id}/likes
+            Method: post
+        ReplyToNote:
+          Type: Api
+          Properties:
+            RestApiId: !Ref PostOfficeApi
+            Path: /notes/{id}/replies
+            Method: post
   HealthFunction:
     Type: AWS::Serverless::Function
     Properties:
@@ -19,6 +88,9 @@ Resources:
             Path: /health
             Method: get
 Outputs:
+  PostOfficeApiUrl:
+    Description: Post Office API URL
+    Value: !Sub https://${PostOfficeApi}.execute-api.${AWS::Region}.amazonaws.com/Prod
   HealthApi:
     Description: Health endpoint URL
     Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/health
