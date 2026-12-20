@@ -38,6 +38,14 @@ const categories: Record<Category, { label: string; color: string; icon: string 
   offer: { label: 'Things to share', color: 'green', icon: 'offer' },
 }
 const categoryOrder: Category[] = ['help', 'kind', 'letter', 'wish', 'thanks', 'offer']
+function CategoryIcon({ category }: { category: Category }) {
+  if (category === 'help') return <HandHeart size={17} aria-hidden="true" />
+  if (category === 'kind') return <HeartHandshake size={17} aria-hidden="true" />
+  if (category === 'letter') return <Mail size={17} aria-hidden="true" />
+  if (category === 'wish') return <Sparkles size={17} aria-hidden="true" />
+  if (category === 'thanks') return <Heart size={17} aria-hidden="true" />
+  return <PackageCheck size={17} aria-hidden="true" />
+}
 function listingFromDonation(donation: Donation): Listing {
   const colors = ['mint', 'peach', 'lavender']
   const color = colors[donation.donationId.charCodeAt(0) % colors.length]
@@ -445,10 +453,10 @@ function PostOffice({ community = false }: { community?: boolean }) {
     const letter = flightLetterRef.current
     const mailbox = mailboxRef.current
     if (!letter || !mailbox) return
-    const targetRect = mailbox.getBoundingClientRect()
+    const targetRect = (mailbox.querySelector<HTMLElement>('.postbox-slot') || mailbox).getBoundingClientRect()
     const width = window.innerWidth
     const height = window.innerHeight
-    const target = { x: targetRect.left + targetRect.width / 2, y: targetRect.top + targetRect.height / 2 }
+    const target = { x: targetRect.left + targetRect.width / 2, y: targetRect.top + targetRect.height / 2 + 144 }
     const center = { x: width / 2, y: height / 2 }
     const radiusX = Math.max(42, width / 2 - 64)
     const radiusY = Math.max(42, height / 2 - 50)
@@ -479,14 +487,21 @@ function PostOffice({ community = false }: { community?: boolean }) {
         y: inverse ** 3 * spiralEnd.y + 3 * inverse ** 2 * t * controlOne.y + 3 * inverse * t ** 2 * controlTwo.y + t ** 3 * target.y,
       })
     }
+    const insertionStart = points.length - 1
+    const insertionSamples = 16
+    for (let index = 1; index <= insertionSamples; index += 1) {
+      points.push({ x: target.x, y: target.y + 30 * index / insertionSamples })
+    }
+    for (const point of points) point.y += 98
     const frames: Keyframe[] = points.map((point, index) => {
       const previous = points[Math.max(0, index - 1)]
       const next = points[Math.min(points.length - 1, index + 1)]
       const angle = Math.atan2(next.y - previous.y, next.x - previous.x) * 180 / Math.PI
-      const isLast = index === points.length - 1
+      const insertionProgress = index < insertionStart ? 0 : (index - insertionStart) / insertionSamples
+      const enteringBox = index >= insertionStart
       return {
-        transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) rotate(${angle}deg) scale(${isLast ? .28 : 1})`,
-        opacity: index === 0 ? 0 : isLast ? 0 : 1,
+        transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) rotate(${angle}deg) scale(${enteringBox ? 1 - insertionProgress * .94 : 1})`,
+        opacity: index === 0 ? 0 : insertionProgress > .82 ? Math.max(0, (1 - insertionProgress) / .18) : 1,
         offset: index / (points.length - 1),
         easing: 'linear',
       }
@@ -590,7 +605,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     {!community && <section className="postoffice-winter-wish" aria-label="Interactive winter lights"><div><p className="eyebrow"><Snowflake size={14} /> A LITTLE WINTER MAGIC</p><h2>Make a little <em>wish.</em></h2><p>Tap the picture to make the lights glow.</p></div><button className={`postoffice-wish-tree${wishTreeGlowing ? ' glowing' : ''}`} type="button" onClick={() => setWishTreeGlowing(value => !value)} aria-pressed={wishTreeGlowing} aria-label={wishTreeGlowing ? 'Turn off the winter lights' : 'Light up the winter scene'}>{wishImageFailed ? <Mail className="mx-auto text-[#f4cc98]" size={28} aria-hidden="true" /> : <img src={`${import.meta.env.BASE_URL}christmas-post-desk.webp`} alt="Envelopes with cranberry ribbon and evergreen sprigs on a warmly lit desk" onError={() => setWishImageFailed(true)} />}<span aria-hidden="true">✦</span></button></section>}
     {mailFlight && <div ref={flightLetterRef} className="post-letter-flight" aria-hidden="true"><div className="post-letter-paper"><span className="post-letter-stamp">✦</span><small>ALORA WINTER POST</small><b>Dear neighbours,</b><i/><i/><i/></div></div>}
     {showSignIn && <AccountModal title="Sign in or join Alora." initialMode="signin" error={signInError} setError={setSignInError} onClose={() => { setShowSignIn(false); setAuthIntent(null); setPendingBoardAction(null); setSignInError('') }} onAuthenticated={resumeBoardAction} />}
-    {compose && <Modal title={community ? 'Post to the help exchange.' : 'Write a letter to a neighbour.'} subtitle={community ? 'Your email stays private; the post carries a verified-account marker.' : 'Kindness, wishes, gratitude, and open letters can be posted anonymously. Help requests need a confirmed account.'} onClose={() => setCompose(false)}><form className="modal-form letter-form" onSubmit={postNote}><label>{community ? 'What are you posting?' : 'Choose a note category'}<select name="category">{boardCategories.map(category => <option value={category} key={category}>{categories[category].icon} &nbsp; {categories[category].label}</option>)}</select></label><label>{community ? 'Details' : 'Your message'}<textarea name="message" required maxLength={280} placeholder={community ? 'Describe what you need or can offer…' : 'Dear neighbours…'} rows={5} /><small>{community ? 'Be specific, kind, and safe · up to 280 characters' : 'No account or name is needed for kindness notes · up to 280 characters'}</small></label>{community && <label>Display name<input name="author" maxLength={32} placeholder="Your name" required /></label>}{!community && <label>Sign your letter <span className="optional">(optional)</span><input name="author" maxLength={32} placeholder="A friendly neighbour" /></label>}<button className="button button-green" type="submit">{community ? 'Post to the board' : 'Seal & send letter'} <ArrowUpRight size={15} /></button></form></Modal>}
+    {compose && <Modal title={community ? 'Post to the help exchange.' : 'Write a letter to a neighbour.'} subtitle={community ? 'Your email stays private; the post carries a verified-account marker.' : 'Kindness, wishes, gratitude, and open letters can be posted anonymously. Help requests need a confirmed account.'} onClose={() => setCompose(false)}><form className="modal-form letter-form" onSubmit={postNote}><div className="category-field"><span className="category-field-title">{community ? 'What are you posting?' : 'Choose a note category'}</span><div className="category-picker" role="radiogroup" aria-label={community ? 'Choose what to post' : 'Choose a note category'}>{boardCategories.map((category, index) => <label className="category-choice" key={category}><input type="radio" name="category" value={category} defaultChecked={index === 0} required /><CategoryIcon category={category} /><span>{categories[category].label}</span></label>)}</div></div><label>{community ? 'Details' : 'Your message'}<textarea name="message" required maxLength={280} placeholder={community ? 'Describe what you need or can offer…' : 'Dear neighbours…'} rows={5} /><small>{community ? 'Be specific, kind, and safe · up to 280 characters' : 'No account or name is needed for kindness notes · up to 280 characters'}</small></label>{community && <label>Display name<input name="author" maxLength={32} placeholder="Your name" required /></label>}{!community && <label>Sign your letter <span className="optional">(optional)</span><input name="author" maxLength={32} placeholder="A friendly neighbour" /></label>}<button className="button button-green" type="submit">{community ? 'Post to the board' : 'Seal & send letter'} <ArrowUpRight size={15} /></button></form></Modal>}
     {opened && <Modal title={categories[opened.category].label} subtitle={`Pinned by ${opened.author} · ${opened.date}`} onClose={() => setOpened(null)}><div className={`opened-paper paper-${categories[opened.category].color}`}><span className="opened-paper-pin"/><p>{opened.message}</p></div><div className="opened-note-toolbar"><button className={`like-note${opened.liked ? ' liked' : ''}`} onClick={() => likeNote(opened)} aria-pressed={Boolean(opened.liked)} aria-label={opened.liked ? 'Unlike this note' : 'Like this note'}><Heart size={16} fill={opened.liked ? 'currentColor' : 'none'} /> {opened.likes} kind thoughts</button><span>{opened.replies.length ? `${opened.replies.length} ${opened.replies.length === 1 ? 'reply' : 'replies'}` : 'A little reply can mean a lot'}</span></div>{opened.replies.map((item, index) => <p className="posted-reply" key={index}>{item}</p>)}<form className="reply-form" onSubmit={sendReply}><label htmlFor="reply-note">Send a little reply</label><textarea id="reply-note" value={reply} onChange={event => setReply(event.target.value)} placeholder={opened.category === 'help' ? 'I’d love to help…' : 'Leave a kind thought…'} rows={2} required maxLength={180} /><div className="reply-row"><input aria-label="Your name" placeholder="Your name (optional)" value={author} onChange={event => setAuthor(event.target.value)} /><button className="button button-green" type="submit">Send <Send size={14} /></button></div></form></Modal>}
     {toast && <div className="toast-message" role="status">{toast}<Check size={15} /></div>}
   </div>
