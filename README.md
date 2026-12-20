@@ -1,6 +1,6 @@
 # Alora
 
-Alora brings year-round food sharing and human connection together. FoodShare helps surplus food find people and organizations that can use it. The Winter Post Office provides a shared community board backed by an optional AWS API. The Winter Wedding Food Rescue is a seasonal campaign within the broader platform.
+Alora brings year-round food sharing and human connection together. FoodShare helps surplus food find people and organizations that can use it. The Winter Post Office provides a shared community board backed by AWS. The Winter Wedding Food Rescue and The Noel Post are seasonal experiences within the broader platform. The Noel Post is available at `/noel-post`.
 
 ## Start the frontend
 

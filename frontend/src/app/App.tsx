@@ -18,6 +18,7 @@ import type { Donation, DonationDraft } from './foodshareApi'
 import { AuthProvider, useAuth } from './auth'
 import { fetchImpactSummary, impactApiEnabled } from './impactApi'
 import WinterWeddingRescue from './WinterWeddingRescue'
+import NoelPost from '../noel-post/App'
 import { subscribeToUpdates, subscriptionsApiEnabled, unsubscribeFromUpdates, weeklyEmailsEnabled } from './subscriptionApi'
 import {
   ArrowDown, ArrowRight, ArrowUpRight, Check,
@@ -89,7 +90,7 @@ function Header() {
 }
 
 function Footer() {
-  return <footer className="site-footer"><div className="footer-main"><Link className="brand footer-brand" to="/"><span className="brand-mark"><TreePine size={20} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link><p>A little warmth travels a long way.<br />Here’s to taking care of each other.</p><div className="footer-links"><Link to="/foodshare">FoodShare</Link><Link to="/winter-wedding-rescue">Wedding rescue</Link><Link to="/postoffice">Post Office</Link><Link to="/impact">Our impact</Link></div></div><div className="footer-bottom"><span>© 2026 Alora Community Project</span><span>Made with a little extra warmth <Heart size={12} fill="currentColor" /></span><Link to="/">Back to the top ↑</Link></div></footer>
+  return <footer className="site-footer"><div className="footer-main"><Link className="brand footer-brand" to="/"><span className="brand-mark"><TreePine size={20} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link><p>A little warmth travels a long way.<br />Here’s to taking care of each other.</p><div className="footer-links"><Link to="/foodshare">FoodShare</Link><Link to="/winter-wedding-rescue">Wedding rescue</Link><Link to="/postoffice">Post Office</Link><Link to="/noel-post">The Noel Post</Link><Link to="/impact">Our impact</Link></div></div><div className="footer-bottom"><span>© 2026 Alora Community Project</span><span>Made with a little extra warmth <Heart size={12} fill="currentColor" /></span><Link to="/">Back to the top ↑</Link></div></footer>
 }
 
 function Home() {
@@ -465,6 +466,7 @@ function NotFound() { return <section className="not-found wrap"><Snowflake size
 
 function AppShell() {
   const { pathname } = useLocation()
+  if (pathname === '/noel-post' || pathname === '/noel-post/') return <NoelPost />
   return <div className={pathname === '/' ? 'site-shell home-shell' : 'site-shell'}><div className="snow-overlay" aria-hidden="true"/><Header /><main><Routes><Route path="/" element={<Home />} /><Route path="/foodshare" element={<FoodShare />} /><Route path="/winter-wedding-rescue" element={<WinterWeddingRescue />} /><Route path="/postoffice" element={<PostOffice />} /><Route path="/board" element={<PostOffice community />} /><Route path="/impact" element={<Impact />} /><Route path="/oauth/callback" element={<OAuthCallback />} /><Route path="/unsubscribe" element={<Unsubscribe />} /><Route path="*" element={<NotFound />} /></Routes></main><Footer /></div>
 }
 
