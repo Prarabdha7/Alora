@@ -44,6 +44,8 @@ body{background:#edf5f8;color:#2b4652}
 .intro,.section-heading>p,.kindness-copy,.post-how>div:first-child>p:last-child,.impact-story>div:last-child>p:not(.eyebrow){color:#6e838d}
 .button-green{background:#286078;box-shadow:0 4px 12px #17374618}.button-green:hover{background:#1c4a60}
 .quiet-link{color:#5e7781}.quiet-link:hover{color:#427f97}
+.account-modal-links{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px;margin-top:12px}
+.account-modal-links .quiet-link{padding:0;border:0;background:none;font:inherit;text-align:left;cursor:pointer}
 .hero-proof{color:#607984}.hero-proof small{color:#81969e}
 .winter-scene{background:linear-gradient(180deg,#c9e1ed 0%,#e9f5f7 66%,#f7fbfc 100%);box-shadow:inset 0 0 0 1px #c9dfe7,0 14px 38px #6e9db317}
 .winter-scene::before{border-color:#ffffffad}

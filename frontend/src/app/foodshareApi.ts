@@ -55,6 +55,14 @@ export async function confirmRegistration(email: string, code: string) {
   return cognitoRequest('ConfirmSignUp', { Username: email, ConfirmationCode: code })
 }
 
+export async function requestPasswordReset(email: string) {
+  return cognitoRequest('ForgotPassword', { Username: email })
+}
+
+export async function confirmPasswordReset(email: string, code: string, password: string) {
+  return cognitoRequest('ConfirmForgotPassword', { Username: email, ConfirmationCode: code, Password: password })
+}
+
 export async function signIn(email: string, password: string): Promise<CognitoSession> {
   const data = await cognitoRequest<{ AuthenticationResult?: { IdToken?: string; AccessToken?: string; RefreshToken?: string; ExpiresIn?: number } }>('InitiateAuth', {
     AuthFlow: 'USER_PASSWORD_AUTH', AuthParameters: { USERNAME: email, PASSWORD: password },
