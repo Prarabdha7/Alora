@@ -1,0 +1,9 @@
+{
+  "name": "alora",
+  "deploy": {
+    "install": "npm ci --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "output_directory": "frontend/dist"
+  },
+  "spa_fallback": "/index.html"
+}
