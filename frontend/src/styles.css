@@ -368,7 +368,7 @@ body{background:#edf5f8;color:#2b4652}
 .postbox-cap{background:#e25360;border-bottom-color:#a92c3c}
 .postbox-slot{background:#762532}
 .postbox-shape.receiving{animation:mailbox-receive .5s ease-out}
-@keyframes mailbox-receive{0%,100%{transform:translateX(-50%) scale(1)}30%{transform:translateX(-50%) scale(1.08) rotate(-3deg)}65%{transform:translateX(-50%) scale(.97) rotate(2deg)}}
+@keyframes mailbox-receive{0%,100%{filter:brightness(1)}30%{filter:brightness(1.2)}65%{filter:brightness(.96)}}
 .letter-form textarea{border-color:#e6d8b8;background:repeating-linear-gradient(to bottom,#fffdf5 0,#fffdf5 27px,#e8dfce 28px);font:18px/1.55 var(--script);color:#385865;padding:12px 14px}
 .post-letter-flight{position:fixed;left:0;top:0;z-index:60;width:150px;height:104px;pointer-events:none;opacity:0;will-change:transform,opacity}
 .post-letter-paper{position:relative;width:100%;height:100%;display:flex;flex-direction:column;gap:7px;padding:14px 14px 11px;border:1px solid #d9cda9;border-radius:4px;background:linear-gradient(145deg,#fffef8,#f6efd9);box-shadow:0 12px 25px #24485a38;color:#44616b;transform:rotate(-2deg)}
