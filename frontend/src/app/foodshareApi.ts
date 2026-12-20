@@ -33,13 +33,13 @@ const oauthClientId = import.meta.env.VITE_COGNITO_OAUTH_CLIENT_ID || ''
 
 export const donationsApiEnabled = Boolean(apiBase)
 
-export type CognitoSession = { idToken: string; accessToken: string }
-async function cognitoRequest<T>(target: string, payload: Record<string, unknown>): Promise<T> {
-  if (!clientId || !region) throw new Error('Cognito is not configured for this frontend yet.')
+export type CognitoSession = { idToken: string; accessToken: string; refreshToken?: string; expiresAt: number }
+async function cognitoRequest<T>(target: string, payload: Record<string, unknown>, includeClientId = true): Promise<T> {
+  if ((includeClientId && !clientId) || !region) throw new Error('Cognito is not configured for this frontend yet.')
   const response = await fetch(`https://cognito-idp.${region}.amazonaws.com/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-amz-json-1.1', 'X-Amz-Target': `AWSCognitoIdentityProviderService.${target}` },
-    body: JSON.stringify({ ClientId: clientId, ...payload }),
+    body: JSON.stringify(includeClientId ? { ClientId: clientId, ...payload } : payload),
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(data.message || 'Cognito request failed.')
@@ -58,16 +58,27 @@ export async function confirmRegistration(email: string, code: string) {
 }
 
 export async function signIn(email: string, password: string): Promise<CognitoSession> {
-  const data = await cognitoRequest<{ AuthenticationResult?: { IdToken?: string; AccessToken?: string } }>('InitiateAuth', {
+  const data = await cognitoRequest<{ AuthenticationResult?: { IdToken?: string; AccessToken?: string; RefreshToken?: string; ExpiresIn?: number } }>('InitiateAuth', {
     AuthFlow: 'USER_PASSWORD_AUTH', AuthParameters: { USERNAME: email, PASSWORD: password },
   })
   const result = data?.AuthenticationResult
   if (!result?.IdToken || !result.AccessToken) throw new Error('Cognito did not return a sign-in session. Try again.')
-  return { idToken: result.IdToken, accessToken: result.AccessToken }
+  return { idToken: result.IdToken, accessToken: result.AccessToken, refreshToken: result.RefreshToken, expiresAt: Date.now() + (result.ExpiresIn || 3600) * 1000 }
+}
+
+export async function refreshCognitoSession(session: CognitoSession): Promise<CognitoSession> {
+  if (!session.refreshToken) throw new Error('Your sign-in session expired. Please sign in again.')
+  const data = await cognitoRequest<{ AuthenticationResult?: { IdToken?: string; AccessToken?: string; ExpiresIn?: number } }>('InitiateAuth', {
+    AuthFlow: 'REFRESH_TOKEN_AUTH',
+    AuthParameters: { REFRESH_TOKEN: session.refreshToken },
+  })
+  const result = data.AuthenticationResult
+  if (!result?.IdToken || !result.AccessToken) throw new Error('Your sign-in session expired. Please sign in again.')
+  return { idToken: result.IdToken, accessToken: result.AccessToken, refreshToken: session.refreshToken, expiresAt: Date.now() + (result.ExpiresIn || 3600) * 1000 }
 }
 
 export async function signOut(accessToken: string) {
-  return cognitoRequest('GlobalSignOut', { AccessToken: accessToken })
+  return cognitoRequest('GlobalSignOut', { AccessToken: accessToken }, false)
 }
 
 async function apiRequest<T>(url: string, idToken: string, init?: RequestInit): Promise<T> {
@@ -200,7 +211,7 @@ export async function finishGoogleSignIn(): Promise<CognitoSession> {
   })
   const data = await response.json().catch(() => ({}))
   if (!response.ok || !data.id_token || !data.access_token) throw new Error(data.error_description || data.error || 'Google sign-in could not be completed.')
-  return { idToken: data.id_token as string, accessToken: data.access_token as string }
+  return { idToken: data.id_token as string, accessToken: data.access_token as string, refreshToken: typeof data.refresh_token === 'string' ? data.refresh_token : undefined, expiresAt: Date.now() + (typeof data.expires_in === 'number' ? data.expires_in : 3600) * 1000 }
 }
 
 export type NgoAlertPreference = { locality: string; region: string; alertsEnabled: boolean }
