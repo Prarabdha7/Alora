@@ -19,21 +19,34 @@ import {
   ArrowDown, ArrowRight, ArrowUpRight, Check,
   HandHeart, Heart, HeartHandshake, Mail,
   MapPin, Menu, MessageCircle, PackageCheck, Search, Send, Snowflake,
-  Sparkles, TreePine, X, ChartNoAxesColumn, Clock3,
+  Sparkles, TreePine, X, ChartNoAxesColumn, Clock3, Trash2,
 } from 'lucide-react'
 
 type Category = 'help' | 'kind' | 'letter' | 'wish' | 'thanks' | 'offer'
-type Note = PostOfficeNote
+type Note = PostOfficeNote & { board?: 'postoffice' | 'community'; ownerId?: string; localOnly?: boolean }
 type PostOfficeDraft = { category: Category | 'offer'; message: string; author: string; board: 'postoffice' | 'community' }
 type LetterFlight = { draft: PostOfficeDraft; startX: number; startY: number }
 type Listing = { id: string; title: string; type: string; amount: string; place: string; date: string; color: string; status?: string; claimantEmail?: string; donorEmail?: string; rescuePriority?: string; giverPickupConfirmedAt?: string; claimerPickupConfirmedAt?: string }
 const POSTOFFICE_STORAGE_KEY = 'alora-winter-notes'
+const POSTOFFICE_OWNER_KEY = 'alora-postoffice-owner'
 
-function readSavedNotes(board: 'postoffice' | 'community'): Note[] {
+function getPostOfficeOwnerId() {
+  try {
+    const saved = window.localStorage.getItem(POSTOFFICE_OWNER_KEY)
+    if (saved) return saved
+    const id = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    window.localStorage.setItem(POSTOFFICE_OWNER_KEY, id)
+    return id
+  } catch {
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  }
+}
+
+function readSavedNotes(board: 'postoffice' | 'community', ownerId: string): Note[] {
   try {
     const saved = JSON.parse(window.localStorage.getItem(POSTOFFICE_STORAGE_KEY) || '[]')
     if (!Array.isArray(saved)) return []
-    return saved.filter((note): note is Note => Boolean(note && typeof note === 'object' && categories[note.category as Category] && (note.board || 'postoffice') === board))
+    return saved.filter((note): note is Note => Boolean(note && typeof note === 'object' && categories[note.category as Category] && (note.board || 'postoffice') === board)).map(note => ({ ...note, ownerId: note.ownerId || ownerId, localOnly: true }))
   } catch {
     return []
   }
@@ -426,8 +439,9 @@ function Unsubscribe() {
 
 function PostOffice({ community = false }: { community?: boolean }) {
   const { idToken } = useAuth()
+  const [ownerId] = useState(getPostOfficeOwnerId)
   const board = community ? 'community' : 'postoffice'
-  const [notes, setNotes] = useState<Note[]>(() => readSavedNotes(board))
+  const [notes, setNotes] = useState<Note[]>(() => readSavedNotes(board, ownerId))
   const [filter, setFilter] = useState<Category | 'all'>('all')
   const [opened, setOpened] = useState<Note | null>(null)
   const [compose, setCompose] = useState(false)
@@ -462,7 +476,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     if (!remoteEnabled) saveNotes(board, notes)
   }, [board, notes, remoteEnabled])
   async function pinDeliveredLetter(draft: PostOfficeDraft) {
-    let fresh: Note = { id: String(Date.now()), ...draft, date: 'Just now', likes: 0, replies: [] }
+    let fresh: Note = { id: String(Date.now()), ...draft, date: 'Just now', likes: 0, replies: [], ownerId, localOnly: true }
     let savedLocally = !remoteEnabled
     if (remoteEnabled) {
       try { fresh = await createPostOfficeNote(draft, idToken) }
@@ -560,6 +574,13 @@ function PostOffice({ community = false }: { community?: boolean }) {
     setNotes(current => current.map(item => item.id === note.id ? updated : item))
     setOpened(updated)
   }
+  function deleteNote(note: Note) {
+    if (!note.localOnly || note.ownerId !== ownerId) return
+    setNotes(current => current.filter(item => item.id !== note.id))
+    setOpened(null)
+    setToast('Your note has been deleted from this device.')
+    setTimeout(() => setToast(''), 2800)
+  }
   async function sendReply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!opened || !reply.trim()) return
     const requiresSignIn = community || opened.category === 'help' || opened.category === 'offer'
@@ -584,7 +605,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     {mailFlight && <div ref={flightLetterRef} className="post-letter-flight" aria-hidden="true"><div className="post-letter-paper"><span className="post-letter-stamp">✦</span><small>ALORA WINTER POST</small><b>Dear neighbours,</b><i/><i/><i/></div></div>}
     {showSignIn && <SignInModal title="Sign in to the Post Office." onClose={() => setShowSignIn(false)} onSignedIn={() => { setShowSignIn(false); if (signInForCompose) setCompose(true) }} error={signInError} setError={setSignInError} />}
     {compose && <Modal title={community ? 'Post to the help exchange.' : 'Write a letter to a neighbour.'} subtitle={community ? 'Your email stays private; the post carries a verified-account marker.' : 'Kindness, wishes, gratitude, and open letters can be posted anonymously. Help requests need a confirmed account.'} onClose={() => setCompose(false)}><form className="modal-form letter-form" onSubmit={postNote}><label>{community ? 'What are you posting?' : 'Choose a note category'}<select name="category">{boardCategories.map(category => <option value={category} key={category}>{categories[category].icon} &nbsp; {categories[category].label}</option>)}</select></label><label>{community ? 'Details' : 'Your message'}<textarea name="message" required maxLength={280} placeholder={community ? 'Describe what you need or can offer…' : 'Dear neighbours…'} rows={5} /><small>{community ? 'Be specific, kind, and safe · up to 280 characters' : 'No account or name is needed for kindness notes · up to 280 characters'}</small></label>{community && <label>Display name<input name="author" maxLength={32} placeholder="Your name" required /></label>}{!community && <label>Sign your letter <span className="optional">(optional)</span><input name="author" maxLength={32} placeholder="A friendly neighbour" /></label>}<button className="button button-green" type="submit">{community ? 'Post to the board' : 'Seal & send letter'} <ArrowUpRight size={15} /></button></form></Modal>}
-    {opened && <Modal title={categories[opened.category].label} subtitle={`Pinned by ${opened.author} · ${opened.date}`} onClose={() => setOpened(null)}><div className={`opened-paper paper-${categories[opened.category].color}`}><span className="opened-paper-pin"/><p>{opened.message}</p></div><div className="opened-note-toolbar"><button className={`like-note${opened.liked ? ' liked' : ''}`} onClick={() => likeNote(opened)} aria-pressed={Boolean(opened.liked)} aria-label={opened.liked ? 'Unlike this note' : 'Like this note'}><Heart size={16} fill={opened.liked ? 'currentColor' : 'none'} /> {opened.likes} kind thoughts</button><span>{opened.replies.length ? `${opened.replies.length} ${opened.replies.length === 1 ? 'reply' : 'replies'}` : 'A little reply can mean a lot'}</span></div>{opened.replies.map((item, index) => <p className="posted-reply" key={index}>{item}</p>)}<form className="reply-form" onSubmit={sendReply}><label htmlFor="reply-note">Send a little reply</label><textarea id="reply-note" value={reply} onChange={event => setReply(event.target.value)} placeholder={opened.category === 'help' ? 'I’d love to help…' : 'Leave a kind thought…'} rows={2} required maxLength={180} /><div className="reply-row"><input aria-label="Your name" placeholder="Your name (optional)" value={author} onChange={event => setAuthor(event.target.value)} /><button className="button button-green" type="submit">Send <Send size={14} /></button></div></form></Modal>}
+    {opened && <Modal title={categories[opened.category].label} subtitle={`Pinned by ${opened.author} · ${opened.date}`} onClose={() => setOpened(null)}><div className={`opened-paper paper-${categories[opened.category].color}`}><span className="opened-paper-pin"/><p>{opened.message}</p></div><div className="opened-note-toolbar"><button className={`like-note${opened.liked ? ' liked' : ''}`} onClick={() => likeNote(opened)} aria-pressed={Boolean(opened.liked)} aria-label={opened.liked ? 'Unlike this note' : 'Like this note'}><Heart size={16} fill={opened.liked ? 'currentColor' : 'none'} /> {opened.likes} kind thoughts</button><span>{opened.replies.length ? `${opened.replies.length} ${opened.replies.length === 1 ? 'reply' : 'replies'}` : 'A little reply can mean a lot'}</span>{opened.localOnly && opened.ownerId === ownerId && <button type="button" className="delete-note" onClick={() => deleteNote(opened)}><Trash2 size={14} /> Delete note</button>}</div>{opened.replies.map((item, index) => <p className="posted-reply" key={index}>{item}</p>)}<form className="reply-form" onSubmit={sendReply}><label htmlFor="reply-note">Send a little reply</label><textarea id="reply-note" value={reply} onChange={event => setReply(event.target.value)} placeholder={opened.category === 'help' ? 'I’d love to help…' : 'Leave a kind thought…'} rows={2} required maxLength={180} /><div className="reply-row"><input aria-label="Your name" placeholder="Your name (optional)" value={author} onChange={event => setAuthor(event.target.value)} /><button className="button button-green" type="submit">Send <Send size={14} /></button></div></form></Modal>}
     {toast && <div className="toast-message" role="status">{toast}<Check size={15} /></div>}
   </div>
 }
