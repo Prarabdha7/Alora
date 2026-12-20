@@ -14,7 +14,7 @@ function readStoredSession(): CognitoSession | null {
   } catch { return null }
 }
 
-type AuthValue = { idToken: string; signedIn: boolean; ready: boolean; signInWithPassword: (email: string, password: string) => Promise<void>; signOut: () => Promise<void> }
+type AuthValue = { idToken: string; signedIn: boolean; ready: boolean; signInWithPassword: (email: string, password: string) => Promise<string>; signOut: () => Promise<void> }
 const AuthContext = createContext<AuthValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -49,6 +49,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const next = await signIn(email, password)
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(next))
     setSession(next)
+    return next.idToken
   }
   async function logOut() {
     const active = session

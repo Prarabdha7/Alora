@@ -2,13 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import SantaReindeer from '../assets/christmas-sleigh.webp'
+import AccountModal from './AccountModal'
 import {
   createPostOfficeNote, fetchPostOfficeNotes,
   likePostOfficeNote, postOfficeApiEnabled, replyToPostOfficeNote,
 } from './postofficeApi'
 import type { PostOfficeNote } from './postofficeApi'
 import {
-  claimDonation, completeDonation, confirmRegistration, createDonation, donationsApiEnabled, expressDonationInterest, fetchDonationInterests, fetchDonations, fetchMyClaims, fetchMyDonations, register,
+  claimDonation, completeDonation, createDonation, donationsApiEnabled, expressDonationInterest, fetchDonationInterests, fetchDonations, fetchMyClaims, fetchMyDonations,
 } from './foodshareApi'
 import type { Donation, DonationDraft, DonationInterest } from './foodshareApi'
 import { AuthProvider, useAuth } from './auth'
@@ -215,7 +216,8 @@ function FoodShare() {
   const [interestsByDonation, setInterestsByDonation] = useState<Record<string, DonationInterest[]>>({})
   const [showForm, setShowForm] = useState(false)
   const [showSignIn, setShowSignIn] = useState(false)
-  const [signInForOffer, setSignInForOffer] = useState(false)
+  const [authIntent, setAuthIntent] = useState<'offer' | 'claim' | 'interest' | 'my-offerings' | 'my-claims' | null>(null)
+  const [pendingListing, setPendingListing] = useState<Listing | null>(null)
   const [signInError, setSignInError] = useState('')
   const [claimListing, setClaimListing] = useState<Listing | null>(null)
   const [myListings, setMyListings] = useState<Listing[] | null>(null)
@@ -239,8 +241,27 @@ function FoodShare() {
     if (!donationsApiEnabled) { setActionError('FoodShare is not connected to AWS yet. Configure the Donations API before posting or claiming food.'); return }
     setListingError('')
     setSignInError('')
-    if (donationsApiEnabled && !idToken) { setSignInForOffer(true); setShowSignIn(true); return }
+    if (!idToken) { setAuthIntent('offer'); setSignInError('Create an account or sign in before offering food.'); setShowSignIn(true); return }
     setShowForm(true)
+  }
+  function openAccount(intent: NonNullable<typeof authIntent>, message: string, item?: Listing) {
+    setAuthIntent(intent)
+    setPendingListing(item || null)
+    setSignInError(message)
+    setShowSignIn(true)
+  }
+  function resumeAfterAuthentication(idTokenAfterSignIn: string) {
+    const intent = authIntent
+    const item = pendingListing
+    setShowSignIn(false)
+    setAuthIntent(null)
+    setPendingListing(null)
+    setSignInError('')
+    if (intent === 'offer') setShowForm(true)
+    if (intent === 'claim' && item) setClaimListing(item)
+    if (intent === 'interest' && item) void expressInterest(item, idTokenAfterSignIn)
+    if (intent === 'my-offerings') void fetchMyDonations(idTokenAfterSignIn).then(items => setMyListings(items.map(listingFromDonation))).catch(error => setActionError(error instanceof Error ? error.message : 'Could not load your offerings.'))
+    if (intent === 'my-claims') void fetchMyClaims(idTokenAfterSignIn).then(items => setMyClaims(items.map(listingFromDonation))).catch(error => setActionError(error instanceof Error ? error.message : 'Could not load your claims.'))
   }
   async function claimOffering(claimType: 'individual' | 'ngo') {
     if (!claimListing) return
@@ -252,17 +273,15 @@ function FoodShare() {
       setActionError('Claim confirmed. This food is now reserved and no longer appears in the available list.')
     } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not claim this offering.') }
   }
-  async function expressInterest(item: Listing) {
-    if (!idToken) {
-      setSignInForOffer(false)
-      setSignInError('Sign in first. Sharing interest lets the food giver see your confirmed email; it does not reserve the food.')
-      setShowSignIn(true)
+  async function expressInterest(item: Listing, token = idToken) {
+    if (!token) {
+      openAccount('interest', 'Create an account or sign in to share your interest. The food giver sees your confirmed email; this does not reserve the food.', item)
       return
     }
     setInterestSaving(item.id)
     setActionError('')
     try {
-      const message = await expressDonationInterest(item.id, idToken)
+      const message = await expressDonationInterest(item.id, token)
       setInterested(current => current.includes(item.id) ? current : [...current, item.id])
       setActionError(`${message} This does not reserve the offering.`)
     } catch (error) {
@@ -279,7 +298,7 @@ function FoodShare() {
     }
   }
   async function showMyListings() {
-    if (!idToken) { setSignInForOffer(false); setSignInError('Sign in, then select “My offerings” again.'); setShowSignIn(true); return }
+    if (!idToken) { openAccount('my-offerings', 'Create an account or sign in to view and manage your offerings.'); return }
     setActionError('')
     try {
       const mine = await fetchMyDonations(idToken)
@@ -287,7 +306,7 @@ function FoodShare() {
     } catch (error) { setActionError(error instanceof Error ? error.message : 'Could not load your offerings.') }
   }
   async function showMyClaims() {
-    if (!idToken) { setSignInForOffer(false); setSignInError('Sign in to view food you have claimed.'); setShowSignIn(true); return }
+    if (!idToken) { openAccount('my-claims', 'Create an account or sign in to view food you have claimed.'); return }
     try { setMyClaims((await fetchMyClaims(idToken)).map(listingFromDonation)) }
     catch (error) { setActionError(error instanceof Error ? error.message : 'Could not load your claims.') }
   }
@@ -321,7 +340,7 @@ function FoodShare() {
       location: { locality: String(form.get('locality')).trim(), region: String(form.get('region')).trim() },
     }
     try {
-      if (!idToken) { setShowForm(false); setShowSignIn(true); return }
+      if (!idToken) { setShowForm(false); openAccount('offer', 'Create an account or sign in before offering food.'); return }
       const created = await createDonation(draft, idToken)
       setListings(current => [listingFromDonation(created), ...current])
       setShowForm(false)
@@ -332,8 +351,8 @@ function FoodShare() {
   }
   return <div className="subpage wrap"><FoodShareWinterHero />
     <section className="food-guide"><div><span>01</span><b>Find something good</b><small>Browse nearby community offerings.</small></div><ArrowRight /><div><span>02</span><b>Reach out or share</b><small>Connect with a neighbour or post an offering.</small></div><ArrowRight /><div><span>03</span><b>Pass the warmth on</b><small>Take what you need. Give when you can.</small></div></section>
-    <section id="food-listings" className="listings-section"><div className="section-heading"><div><p className="eyebrow">FROM YOUR NEIGHBOURS</p><h2>On the table <em>today.</em></h2></div><div>{donationsApiEnabled && <><button className="button button-light" onClick={showMyClaims}>My claims</button> <button className="button button-light" onClick={showMyListings}>My offerings</button></>} <button className="button button-green" onClick={openOfferForm}>Offer food <ArrowUpRight size={15} /></button></div></div><div className="listing-toolbar"><label className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search food or neighbourhood" aria-label="Search food or neighbourhood" /></label><span><span className="live-dot" /> {apiState === 'loading' ? 'Loading offerings' : `${filtered.length} community offerings`}</span></div>{actionError && <p className="api-notice" role="alert">{actionError}</p>}{apiState === 'unconfigured' && <p className="api-notice" role="status">FoodShare is not connected to the shared AWS API. No sample or device-only food posts are shown.</p>}{apiState === 'error' && <p className="api-notice" role="status">FoodShare could not reach its shared API. Please refresh to try again.</p>}{apiState === 'loading' && <p className="api-notice" role="status">Loading shared community offerings…</p>}<div className="listing-grid">{filtered.map(item => <article className={`listing-card listing-${item.color}`} key={item.id}><div className="listing-card-top"><span>{item.type}</span><button className={saved.includes(item.id) ? 'save-button saved' : 'save-button'} onClick={() => setSaved(current => saved.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} aria-label={saved.includes(item.id) ? 'Remove saved item' : 'Save item'}><Heart size={17} fill={saved.includes(item.id) ? 'currentColor' : 'none'} /></button></div><h3>{item.title}</h3><p className="listing-amount"><PackageCheck size={15} /> {item.amount}</p><div className="listing-meta"><span><MapPin size={14} />{item.place}</span><span><Clock3 size={14} />{item.date}</span></div><button className="listing-connect" disabled={!donationsApiEnabled} onClick={() => { if (!idToken) { setSignInForOffer(false); setShowSignIn(true); setSignInError('Sign in or create an account, then select Claim food again.') } else setClaimListing(item) }}>Claim food <ArrowUpRight size={14} /></button><button className="listing-connect" disabled={!donationsApiEnabled || interestSaving === item.id} onClick={() => void expressInterest(item)}>{interested.includes(item.id) ? 'Interest shared' : interestSaving === item.id ? 'Sharing…' : 'I’m interested · share email'} <ArrowUpRight size={14} /></button></article>)}</div>{filtered.length === 0 && apiState !== 'loading' && <p className="no-results">{apiState === 'error' ? 'The shared offerings could not be loaded. Try refreshing the page.' : 'No offerings match that search. Try another word or check back soon.'}</p>}</section>
-    {showSignIn && <SignInModal title="Sign in to FoodShare." onClose={() => { setShowSignIn(false); setSignInError('') }} onSignedIn={() => { setShowSignIn(false); if (signInForOffer) setShowForm(true) }} error={signInError} setError={setSignInError} />}
+    <section id="food-listings" className="listings-section"><div className="section-heading"><div><p className="eyebrow">FROM YOUR NEIGHBOURS</p><h2>On the table <em>today.</em></h2></div><div>{donationsApiEnabled && <><button className="button button-light" onClick={showMyClaims}>My claims</button> <button className="button button-light" onClick={showMyListings}>My offerings</button></>} <button className="button button-green" onClick={openOfferForm}>Offer food <ArrowUpRight size={15} /></button></div></div><div className="listing-toolbar"><label className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search food or neighbourhood" aria-label="Search food or neighbourhood" /></label><span><span className="live-dot" /> {apiState === 'loading' ? 'Loading offerings' : `${filtered.length} community offerings`}</span></div>{actionError && <p className="api-notice" role="alert">{actionError}</p>}{apiState === 'unconfigured' && <p className="api-notice" role="status">FoodShare is not connected to the shared AWS API. No sample or device-only food posts are shown.</p>}{apiState === 'error' && <p className="api-notice" role="status">FoodShare could not reach its shared API. Please refresh to try again.</p>}{apiState === 'loading' && <p className="api-notice" role="status">Loading shared community offerings…</p>}<div className="listing-grid">{filtered.map(item => <article className={`listing-card listing-${item.color}`} key={item.id}><div className="listing-card-top"><span>{item.type}</span><button className={saved.includes(item.id) ? 'save-button saved' : 'save-button'} onClick={() => setSaved(current => saved.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} aria-label={saved.includes(item.id) ? 'Remove saved item' : 'Save item'}><Heart size={17} fill={saved.includes(item.id) ? 'currentColor' : 'none'} /></button></div><h3>{item.title}</h3><p className="listing-amount"><PackageCheck size={15} /> {item.amount}</p><div className="listing-meta"><span><MapPin size={14} />{item.place}</span><span><Clock3 size={14} />{item.date}</span></div><button className="listing-connect" disabled={!donationsApiEnabled} onClick={() => { if (!idToken) openAccount('claim', 'Create an account or sign in before claiming food.', item); else setClaimListing(item) }}>Claim food <ArrowUpRight size={14} /></button><button className="listing-connect" disabled={!donationsApiEnabled || interestSaving === item.id} onClick={() => void expressInterest(item)}>{interested.includes(item.id) ? 'Interest shared' : interestSaving === item.id ? 'Sharing…' : 'I’m interested · share email'} <ArrowUpRight size={14} /></button></article>)}</div>{filtered.length === 0 && apiState !== 'loading' && <p className="no-results">{apiState === 'error' ? 'The shared offerings could not be loaded. Try refreshing the page.' : 'No offerings match that search. Try another word or check back soon.'}</p>}</section>
+    {showSignIn && <AccountModal title="Sign in or join Alora." initialMode="signin" error={signInError} setError={setSignInError} onClose={() => { setShowSignIn(false); setAuthIntent(null); setPendingListing(null); setSignInError('') }} onAuthenticated={resumeAfterAuthentication} />}
     {claimListing && <Modal title="Claim this food?" subtitle="Claiming immediately reserves the offering and removes it from the public available list. Choose the account type you’re claiming as." onClose={() => setClaimListing(null)}><p><b>{claimListing.title}</b></p><button className="button button-green" onClick={() => void claimOffering('individual')}>Claim as an individual <ArrowUpRight size={15} /></button><button className="button button-light" onClick={() => void claimOffering('ngo')}>Claim as a verified NGO <ArrowUpRight size={15} /></button>{actionError && <p className="api-notice" role="alert">{actionError}</p>}</Modal>}
     {myListings && <Modal title="Your FoodShare offerings" subtitle="Both you and the claimer confirm collection before a rescue is marked complete." onClose={() => setMyListings(null)}>{actionError && <p className="api-notice" role="status">{actionError}</p>}{myListings.length ? myListings.map(item => <div className="posted-reply" key={item.id}><b>{item.title}</b><p>Status: {item.status || 'available'}</p>{item.claimantEmail && <p>Claimed by <a href={`mailto:${item.claimantEmail}`}>{item.claimantEmail}</a></p>}{item.status === 'available' && <><button className="listing-connect" onClick={() => void loadDonationInterests(item)}>View interested neighbours</button>{interestsByDonation[item.id]?.length ? interestsByDonation[item.id].map(interest => <p key={`${item.id}-${interest.requestedAt}`}>Interested: <a href={`mailto:${interest.requesterEmail}`}>{interest.requesterEmail}</a></p>) : interestsByDonation[item.id] ? <p>No one has shared interest yet.</p> : null}</>}{item.status === 'claimed' && (item.giverPickupConfirmedAt ? <p>You confirmed pickup; waiting for the claimer.</p> : <button className="listing-connect" onClick={() => void markRescueComplete(item)}>Confirm pickup received</button>)}</div>) : <p>You haven’t posted any offerings yet.</p>}</Modal>}
     {myClaims && <Modal title="Food you claimed" subtitle="Both you and the giver confirm collection before a rescue is marked complete." onClose={() => setMyClaims(null)}>{actionError && <p className="api-notice" role="status">{actionError}</p>}{myClaims.length ? myClaims.map(item => <div className="posted-reply" key={item.id}><b>{item.title}</b><p>Status: {item.status}</p>{item.donorEmail && <p>Food giver: <a href={`mailto:${item.donorEmail}`}>{item.donorEmail}</a></p>}{item.status === 'claimed' && (item.claimerPickupConfirmedAt ? <p>You confirmed collection; waiting for the giver.</p> : <button className="listing-connect" onClick={() => void markRescueComplete(item)}>Confirm food collected</button>)}</div>) : <p>You haven’t claimed any offerings.</p>}</Modal>}
@@ -344,43 +363,6 @@ function FoodShare() {
 function Modal({ title, subtitle, onClose, children }: { title: string; subtitle: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => { function onKey(event: KeyboardEvent) { if (event.key === 'Escape') onClose() } window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }, [onClose])
   return <div className="modal-scrim" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) onClose() }}><section className="modal-card" role="dialog" aria-modal="true" aria-label={title}><button className="modal-close" onClick={onClose} aria-label="Close"><X size={19} /></button><p className="eyebrow"><Snowflake size={13} /> A LITTLE SOMETHING FROM THE COMMUNITY</p><h2>{title}</h2><p className="modal-subtitle">{subtitle}</p>{children}</section></div>
-}
-
-function SignInModal({ title, onClose, onSignedIn, error, setError }: { title: string; onClose: () => void; onSignedIn: () => void; error: string; setError: (value: string) => void }) {
-  const { signInWithPassword } = useAuth()
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError('')
-    const form = new FormData(event.currentTarget)
-    try { await signInWithPassword(String(form.get('email')), String(form.get('password'))); setError(''); onSignedIn() }
-    catch (issue) { setError(issue instanceof Error ? issue.message : 'Sign-in failed. Try again.') }
-  }
-  return <Modal title={title} subtitle="Use your confirmed Alora account. Your password stays only in this sign-in request." onClose={onClose}><form className="modal-form" onSubmit={submit}><label>Email address<input name="email" type="email" autoComplete="username" required /></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <p className="api-notice" role="alert">{error}</p>}<button className="button button-green" type="submit">Sign in <ArrowUpRight size={15} /></button></form></Modal>
-}
-
-function AccountModal({ error, setError, onClose }: { error: string; setError: (value: string) => void; onClose: () => void }) {
-  const { signInWithPassword } = useAuth()
-  const [mode, setMode] = useState<'signin' | 'signup' | 'confirm'>('signin')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [notice, setNotice] = useState('')
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setError(''); setNotice('')
-    const form = new FormData(event.currentTarget)
-    try {
-      if (mode === 'signin') {
-        await signInWithPassword(String(form.get('email')), String(form.get('password'))); onClose(); return
-      }
-      if (mode === 'signup') {
-        const nextEmail = String(form.get('email')).trim()
-        const nextPassword = String(form.get('password'))
-        await register(nextEmail, nextPassword, String(form.get('fullName')).trim())
-        setEmail(nextEmail); setPassword(nextPassword); setMode('confirm'); setNotice('Check your inbox for the Cognito confirmation code.'); return
-      }
-      await confirmRegistration(email, String(form.get('code')).trim())
-      await signInWithPassword(email, password); onClose()
-    } catch (issue) { setError(issue instanceof Error ? issue.message : 'Could not complete the account request.') }
-  }
-  return <Modal title={mode === 'signup' ? 'Create your Alora account.' : mode === 'confirm' ? 'Confirm your email.' : 'Welcome back.'} subtitle={mode === 'signup' ? 'Use a verified email to help neighbours connect safely.' : mode === 'confirm' ? `Enter the code sent to ${email}.` : 'Sign in to manage offerings, claims, and community posts.'} onClose={onClose}><form className="modal-form" onSubmit={submit}>{mode === 'signup' && <label>Your name<input name="fullName" autoComplete="name" required maxLength={100} /></label>}{mode !== 'confirm' ? <><label>Email address<input name="email" type="email" autoComplete="email" required onChange={event => setEmail(event.target.value)} /></label><label>Password<input name="password" type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} minLength={10} required onChange={event => setPassword(event.target.value)} /></label></> : <label>Email confirmation code<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label>}{notice && <p className="api-notice" role="status">{notice}</p>}{error && <p className="api-notice" role="alert">{error}</p>}<button className="button button-green" type="submit">{mode === 'signup' ? 'Create account' : mode === 'confirm' ? 'Confirm and sign in' : 'Sign in'} <ArrowUpRight size={15} /></button></form>{mode !== 'confirm' && <button className="quiet-link" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setNotice('') }}>{mode === 'signin' ? 'New to Alora? Create an account' : 'Already have an account? Sign in'}</button>}</Modal>
 }
 
 function Unsubscribe() {
@@ -416,7 +398,8 @@ function PostOffice({ community = false }: { community?: boolean }) {
   const flightLetterRef = useRef<HTMLDivElement>(null)
   const [remoteEnabled, setRemoteEnabled] = useState(postOfficeApiEnabled)
   const [showSignIn, setShowSignIn] = useState(false)
-  const [signInForCompose, setSignInForCompose] = useState(false)
+  const [authIntent, setAuthIntent] = useState<'compose' | 'like' | 'reply' | 'post' | null>(null)
+  const [pendingBoardAction, setPendingBoardAction] = useState<{ kind: 'like'; note: Note } | { kind: 'reply'; note: Note; author: string; message: string } | { kind: 'post'; draft: PostOfficeDraft } | null>(null)
   const [signInError, setSignInError] = useState('')
   const [reply, setReply] = useState('')
   const [author, setAuthor] = useState('')
@@ -433,10 +416,10 @@ function PostOffice({ community = false }: { community?: boolean }) {
     })
     return () => { cancelled = true }
   }, [filter, community])
-  async function pinDeliveredLetter(draft: PostOfficeDraft) {
+  async function pinDeliveredLetter(draft: PostOfficeDraft, idTokenAfterSignIn = idToken) {
     let fresh: Note = { id: String(Date.now()), ...draft, date: 'Just now', likes: 0, replies: [] }
     if (remoteEnabled) {
-      try { fresh = await createPostOfficeNote(draft, idToken) }
+      try { fresh = await createPostOfficeNote(draft, idTokenAfterSignIn) }
       catch (error) { setToast(error instanceof Error ? error.message : 'Could not post your note.'); setTimeout(() => setToast(''), 3200); setMailFlight(null); return }
     } else if (postOfficeApiEnabled) {
       setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 3200); return
@@ -512,7 +495,14 @@ function PostOffice({ community = false }: { community?: boolean }) {
     const category = String(form.get('category')) as Category | 'offer'
     const draft: PostOfficeDraft = { category, message: String(form.get('message')).trim(), author: String(form.get('author')).trim() || 'A neighbour', board: community ? 'community' : 'postoffice' }
     if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS yet. No note was saved.'); setTimeout(() => setToast(''), 3200); setCompose(false); return }
-    if ((community || category === 'help' || category === 'offer') && !idToken) { setCompose(false); setSignInForCompose(true); setShowSignIn(true); setSignInError('Sign in first, then write your request or offer.'); return }
+    if ((community || category === 'help' || category === 'offer') && !idToken) {
+      setCompose(false)
+      setAuthIntent('post')
+      setPendingBoardAction({ kind: 'post', draft })
+      setShowSignIn(true)
+      setSignInError('Create an account or sign in before posting a request or offer.')
+      return
+    }
     setCompose(false)
     setMailFlight({ draft, startX: rect.left + rect.width / 2, startY: rect.top + rect.height / 2 })
     document.documentElement.style.scrollBehavior = 'auto'
@@ -523,8 +513,8 @@ function PostOffice({ community = false }: { community?: boolean }) {
     if (note.liked) return
     if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS. No reaction was saved.'); setTimeout(() => setToast(''), 2800); return }
     if (postOfficeApiEnabled && !remoteEnabled) { setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 2800); return }
+    if (!idToken) { setOpened(null); setPendingBoardAction({ kind: 'like', note }); setAuthIntent('like'); setShowSignIn(true); setSignInError('Create an account or sign in to like this note.'); return }
     let updated: Note = { ...note, liked: true, likes: note.likes + 1 }
-    if (!idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then like this note.'); return }
     if (remoteEnabled) {
       try { updated = await likePostOfficeNote(note.id, idToken) }
       catch (error) { setToast(error instanceof Error ? error.message : 'Could not like this note.'); setTimeout(() => setToast(''), 2800); return }
@@ -537,7 +527,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS. No reply was saved.'); setTimeout(() => setToast(''), 2800); return }
     if (postOfficeApiEnabled && !remoteEnabled) { setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 2800); return }
     const requiresSignIn = community || opened.category === 'help' || opened.category === 'offer'
-    if (requiresSignIn && !idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then reply to this request or offer.'); return }
+    if (requiresSignIn && !idToken) { setOpened(null); setPendingBoardAction({ kind: 'reply', note: opened, author: author.trim() || 'A neighbour', message: reply.trim() }); setAuthIntent('reply'); setShowSignIn(true); setSignInError('Create an account or sign in to reply to this request or offer.'); return }
     let updated = { ...opened, replies: [...opened.replies, `${author.trim() || 'A neighbour'}: ${reply.trim()}`] }
     if (remoteEnabled) {
       try { updated = await replyToPostOfficeNote(opened.id, author.trim() || 'A neighbour', reply.trim(), idToken, requiresSignIn) }
@@ -545,18 +535,52 @@ function PostOffice({ community = false }: { community?: boolean }) {
     }
     setNotes(current => current.map(note => note.id === opened.id ? updated : note)); setOpened(updated); setReply(''); setToast('Your kind reply has been added.'); setTimeout(() => setToast(''), 2800)
   }
+  function beginCompose() {
+    if (community && !idToken) {
+      setAuthIntent('compose')
+      setSignInError('Create an account or sign in before posting a community request or offer.')
+      setShowSignIn(true)
+      return
+    }
+    setCompose(true)
+  }
+  function resumeBoardAction(idTokenAfterSignIn: string) {
+    const intent = authIntent
+    const pending = pendingBoardAction
+    setShowSignIn(false)
+    setAuthIntent(null)
+    setPendingBoardAction(null)
+    setSignInError('')
+    if (intent === 'compose') setCompose(true)
+    if (intent === 'post' && pending?.kind === 'post') void pinDeliveredLetter(pending.draft, idTokenAfterSignIn)
+    if (intent === 'like' && pending?.kind === 'like') {
+      void likePostOfficeNote(pending.note.id, idTokenAfterSignIn).then(updated => {
+        setNotes(current => current.map(item => item.id === pending.note.id ? updated : item))
+        setOpened(updated)
+      }).catch(error => { setToast(error instanceof Error ? error.message : 'Could not like this note.'); setTimeout(() => setToast(''), 2800) })
+    }
+    if (intent === 'reply' && pending?.kind === 'reply') {
+      void replyToPostOfficeNote(pending.note.id, pending.author, pending.message, idTokenAfterSignIn, true).then(updated => {
+        setNotes(current => current.map(item => item.id === pending.note.id ? updated : item))
+        setOpened(updated)
+        setReply('')
+        setToast('Your reply has been added.')
+        setTimeout(() => setToast(''), 2800)
+      }).catch(error => { setToast(error instanceof Error ? error.message : 'Could not send your reply.'); setTimeout(() => setToast(''), 2800) })
+    }
+  }
   const title = community ? 'Neighbourhood help exchange' : 'The Winter Post Office'
-  return <div className={`subpage wrap ${community ? 'community-page' : 'postoffice-page'}`}><section className={`subpage-hero post-hero ${community ? 'community-hero' : ''}`}><div><p className="eyebrow">{community ? 'VERIFIED NEIGHBOURS, PRACTICAL HELP' : <><Mail size={14} /> A LITTLE SPACE FOR BIG-HEARTED MESSAGES</>}</p><h1>{community ? <>Give a hand.<br /><em>Ask for help.</em></> : <>Send kindness.<br /><em>Receive hope.</em></>}</h1><p className="intro">{community ? 'Offer something useful or post a request. Sign in so neighbours can see each post comes from a confirmed account.' : 'Leave a note, share a little hope, or let someone know they’re not alone. Choose a kindness category to post or reply without showing your identity.'}</p><button className="button button-green" onClick={() => setCompose(true)}>{community ? 'Post a request or offer' : 'Write an anonymous note'} <ArrowUpRight size={15} /></button></div>{community ? <div className="community-purpose"><h2>Two kinds of posts</h2><p><b>Help wanted</b> — a specific request from a signed-in neighbour.</p><p><b>Things to share</b> — an item or time you can offer, posted from a confirmed account.</p><small>Posts show a verified-account marker. They do not expose your email address.</small></div> : <div className="post-hero-art"><div ref={mailboxRef} className={mailboxRattle ? "postbox-shape receiving" : "postbox-shape"}><div className="postbox-cap"/><div className="postbox-slot"/><div className="postbox-symbol">✳</div><small>LETTERS<br />FOR EVERYONE</small></div><span className="postbox-caption">✳ A WARM WELCOME AWAITS</span></div>}</section>
+  return <div className={`subpage wrap ${community ? 'community-page' : 'postoffice-page'}`}><section className={`subpage-hero post-hero ${community ? 'community-hero' : ''}`}><div><p className="eyebrow">{community ? 'VERIFIED NEIGHBOURS, PRACTICAL HELP' : <><Mail size={14} /> A LITTLE SPACE FOR BIG-HEARTED MESSAGES</>}</p><h1>{community ? <>Give a hand.<br /><em>Ask for help.</em></> : <>Send kindness.<br /><em>Receive hope.</em></>}</h1><p className="intro">{community ? 'Offer something useful or post a request. Sign in so neighbours can see each post comes from a confirmed account.' : 'Leave a note, share a little hope, or let someone know they’re not alone. Choose a kindness category to post or reply without showing your identity.'}</p><button className="button button-green" onClick={beginCompose}>{community ? 'Post a request or offer' : 'Write an anonymous note'} <ArrowUpRight size={15} /></button></div>{community ? <div className="community-purpose"><h2>Two kinds of posts</h2><p><b>Help wanted</b> — a specific request from a signed-in neighbour.</p><p><b>Things to share</b> — an item or time you can offer, posted from a confirmed account.</p><small>Posts show a verified-account marker. They do not expose your email address.</small></div> : <div className="post-hero-art"><div ref={mailboxRef} className={mailboxRattle ? "postbox-shape receiving" : "postbox-shape"}><div className="postbox-cap"/><div className="postbox-slot"/><div className="postbox-symbol">✳</div><small>LETTERS<br />FOR EVERYONE</small></div><span className="postbox-caption">✳ A WARM WELCOME AWAITS</span></div>}</section>
     {!community && <div className="postoffice-sleigh-row"><span>✳ A LITTLE WINTER MAGIC, ON ITS WAY</span><button className={`postoffice-sleigh min-h-11${sleighFlying ? ' flying' : ''}`} type="button" onClick={() => setSleighFlying(true)} onAnimationEnd={() => setSleighFlying(false)} aria-label="Send Santa and the reindeer flying across the Post Office">{sleighImageFailed ? <Sparkles size={36} className="mx-auto text-[#782c37]" aria-hidden="true" /> : <img src={SantaReindeer} alt="" onError={() => setSleighImageFailed(true)} />}</button></div>}
     <section className="board-area" id="winter-board"><div className="board-title"><div><p className="eyebrow">PINNED WITH A LITTLE LOVE</p><h2>{title}<span>.</span></h2><p>Take a peek at the category. Open a note when it calls to you.</p>{postOfficeApiEnabled && !remoteEnabled && <p className="api-notice">The shared board is offline. Posting, likes, and replies are paused until it reconnects.</p>}</div><div className="board-live"><span className="live-dot" /> THE BOARD IS OPEN</div></div>
       <div className="board-filters" role="group" aria-label="Filter community notes"><button className={filter === 'all' ? 'filter-chip active' : 'filter-chip'} onClick={() => setFilter('all')}>{community ? 'All posts' : 'All notes'} <span>{notes.length}</span></button>{boardCategories.map(category => <button key={category} className={`filter-chip ${filter === category ? 'active' : ''}`} onClick={() => setFilter(category)}><i className={`category-dot ${categories[category].color}`} />{categories[category].label}</button>)}</div>
-      <div className="cork-board"><div className="cork-texture" aria-hidden="true"/><div className="scattered-notes">{visible.map((note, index) => <button key={note.id} className={`pinned-note paper-${categories[note.category].color}`} onClick={() => setOpened(note)} style={{ '--turn': `${[-5, 3, -2, 4, 1, -4, 5, -1][index % 8]}deg`, '--lift': `${[-8, 11, -4, 8, -11, 4, 10, -6][index % 8]}px`, '--layer': index % 4 } as CSSProperties} aria-label={`Open ${categories[note.category].label} note from ${note.author}`}><span className="pushpin" aria-hidden="true"/><span className="pinned-label"><b>{categories[note.category].icon}</b>{categories[note.category].label}</span><span className="pinned-read">Open to read <ArrowUpRight size={13} /></span></button>)}</div>{visible.length === 0 && <div className="board-empty"><Snowflake /><b>No notes in this corner yet.</b><span>Be the first to leave a little warmth.</span><button onClick={() => setCompose(true)}>Write a note <ArrowRight size={14} /></button></div>}</div>
-      <div className="board-bottom-note"><span><Sparkles size={14} /> A little reminder: kindness is always in season.</span><button className="quiet-link" onClick={() => setCompose(true)}>Have something to share? <b>Leave a note <ArrowUpRight size={14} /></b></button></div>
+      <div className="cork-board"><div className="cork-texture" aria-hidden="true"/><div className="scattered-notes">{visible.map((note, index) => <button key={note.id} className={`pinned-note paper-${categories[note.category].color}`} onClick={() => setOpened(note)} style={{ '--turn': `${[-5, 3, -2, 4, 1, -4, 5, -1][index % 8]}deg`, '--lift': `${[-8, 11, -4, 8, -11, 4, 10, -6][index % 8]}px`, '--layer': index % 4 } as CSSProperties} aria-label={`Open ${categories[note.category].label} note from ${note.author}`}><span className="pushpin" aria-hidden="true"/><span className="pinned-label"><b>{categories[note.category].icon}</b>{categories[note.category].label}</span><span className="pinned-read">Open to read <ArrowUpRight size={13} /></span></button>)}</div>{visible.length === 0 && <div className="board-empty"><Snowflake /><b>No notes in this corner yet.</b><span>Be the first to leave a little warmth.</span><button onClick={beginCompose}>Write a note <ArrowRight size={14} /></button></div>}</div>
+      <div className="board-bottom-note"><span><Sparkles size={14} /> A little reminder: kindness is always in season.</span><button className="quiet-link" onClick={beginCompose}>Have something to share? <b>Leave a note <ArrowUpRight size={14} /></b></button></div>
     </section>
     {!community && <section className="post-how"><div><p className="eyebrow">SMALL NOTES, BIG FEELING</p><h2>Kindness finds<br />its way <em>around.</em></h2><p>Pick a colour that feels like you. Write from the heart. Someone out there might need to read it today.</p></div><div className="post-steps"><div><span>01</span><b>Choose your colour</b><small>Ask, encourage, wish, write, or say thanks.</small></div><div><span>02</span><b>Write from the heart</b><small>A few words can mean more than you know.</small></div><div><span>03</span><b>Pin it for everyone</b><small>Your neighbours can open and reply to your note.</small></div></div></section>}
     {!community && <section className="postoffice-winter-wish" aria-label="Interactive winter lights"><div><p className="eyebrow"><Snowflake size={14} /> A LITTLE WINTER MAGIC</p><h2>Make a little <em>wish.</em></h2><p>Tap the picture to make the lights glow.</p></div><button className={`postoffice-wish-tree${wishTreeGlowing ? ' glowing' : ''}`} type="button" onClick={() => setWishTreeGlowing(value => !value)} aria-pressed={wishTreeGlowing} aria-label={wishTreeGlowing ? 'Turn off the winter lights' : 'Light up the winter scene'}>{wishImageFailed ? <Mail className="mx-auto text-[#f4cc98]" size={28} aria-hidden="true" /> : <img src={`${import.meta.env.BASE_URL}christmas-post-desk.webp`} alt="Envelopes with cranberry ribbon and evergreen sprigs on a warmly lit desk" onError={() => setWishImageFailed(true)} />}<span aria-hidden="true">✦</span></button></section>}
     {mailFlight && <div ref={flightLetterRef} className="post-letter-flight" aria-hidden="true"><div className="post-letter-paper"><span className="post-letter-stamp">✦</span><small>ALORA WINTER POST</small><b>Dear neighbours,</b><i/><i/><i/></div></div>}
-    {showSignIn && <SignInModal title="Sign in to the Post Office." onClose={() => setShowSignIn(false)} onSignedIn={() => { setShowSignIn(false); if (signInForCompose) setCompose(true) }} error={signInError} setError={setSignInError} />}
+    {showSignIn && <AccountModal title="Sign in or join Alora." initialMode="signin" error={signInError} setError={setSignInError} onClose={() => { setShowSignIn(false); setAuthIntent(null); setPendingBoardAction(null); setSignInError('') }} onAuthenticated={resumeBoardAction} />}
     {compose && <Modal title={community ? 'Post to the help exchange.' : 'Write a letter to a neighbour.'} subtitle={community ? 'Your email stays private; the post carries a verified-account marker.' : 'Kindness, wishes, gratitude, and open letters can be posted anonymously. Help requests need a confirmed account.'} onClose={() => setCompose(false)}><form className="modal-form letter-form" onSubmit={postNote}><label>{community ? 'What are you posting?' : 'Choose a note category'}<select name="category">{boardCategories.map(category => <option value={category} key={category}>{categories[category].icon} &nbsp; {categories[category].label}</option>)}</select></label><label>{community ? 'Details' : 'Your message'}<textarea name="message" required maxLength={280} placeholder={community ? 'Describe what you need or can offer…' : 'Dear neighbours…'} rows={5} /><small>{community ? 'Be specific, kind, and safe · up to 280 characters' : 'No account or name is needed for kindness notes · up to 280 characters'}</small></label>{community && <label>Display name<input name="author" maxLength={32} placeholder="Your name" required /></label>}{!community && <label>Sign your letter <span className="optional">(optional)</span><input name="author" maxLength={32} placeholder="A friendly neighbour" /></label>}<button className="button button-green" type="submit">{community ? 'Post to the board' : 'Seal & send letter'} <ArrowUpRight size={15} /></button></form></Modal>}
     {opened && <Modal title={categories[opened.category].label} subtitle={`Pinned by ${opened.author} · ${opened.date}`} onClose={() => setOpened(null)}><div className={`opened-paper paper-${categories[opened.category].color}`}><span className="opened-paper-pin"/><p>{opened.message}</p></div><div className="opened-note-toolbar"><button className={`like-note${opened.liked ? ' liked' : ''}`} onClick={() => likeNote(opened)} aria-pressed={Boolean(opened.liked)} aria-label={opened.liked ? 'Unlike this note' : 'Like this note'}><Heart size={16} fill={opened.liked ? 'currentColor' : 'none'} /> {opened.likes} kind thoughts</button><span>{opened.replies.length ? `${opened.replies.length} ${opened.replies.length === 1 ? 'reply' : 'replies'}` : 'A little reply can mean a lot'}</span></div>{opened.replies.map((item, index) => <p className="posted-reply" key={index}>{item}</p>)}<form className="reply-form" onSubmit={sendReply}><label htmlFor="reply-note">Send a little reply</label><textarea id="reply-note" value={reply} onChange={event => setReply(event.target.value)} placeholder={opened.category === 'help' ? 'I’d love to help…' : 'Leave a kind thought…'} rows={2} required maxLength={180} /><div className="reply-row"><input aria-label="Your name" placeholder="Your name (optional)" value={author} onChange={event => setAuthor(event.target.value)} /><button className="button button-green" type="submit">Send <Send size={14} /></button></div></form></Modal>}
     {toast && <div className="toast-message" role="status">{toast}<Check size={15} /></div>}

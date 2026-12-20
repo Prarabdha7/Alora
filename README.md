@@ -50,11 +50,11 @@ Alora is being built as a hackathon product proposal and working demonstration. 
 
 | Area | What it supports |
 | --- | --- |
-| **FoodShare** | Browse local food offers, post surplus food, express interest, and reserve an offer. |
+| **FoodShare** | Browse local food offers, post surplus food, express interest, and reserve an offer. Posting, claiming, and sharing contact interest require an Alora account. |
 | **Pickup coordination** | Donors and claimers confirm collection; a rescue is marked complete after both confirm. |
 | **Winter wedding rescue** | Share time-sensitive wedding food with verified local NGOs. |
-| **Post Office** | Leave public kindness notes and replies. |
-| **Community Board** | Share help requests and offers with an Alora account. |
+| **Post Office** | Leave public kindness notes and replies. Help requests need an account, and reactions are tied to a signed-in account. |
+| **Community Board** | Browse the shared help exchange; sign in or create an account to post, reply, or leave a reaction. |
 | **Impact** | See counts calculated from live donation records. |
 | **Email updates and notices** | Join an opt-in weekly impact digest, receive pickup confirmations, and let verified NGOs opt in to local urgent-food alerts. Delivery depends on Amazon SES approval. |
 
@@ -169,6 +169,7 @@ SAM runs the API and Lambda functions locally. It does not create or emulate the
 ## Project notes
 
 - Food offers and account-owned data are associated with verified Cognito user IDs. Public food discovery does not reveal donor or claimer contact details.
+- Protected actions open the same email/password account flow, with a choice to sign in or create an account. After email confirmation, Alora returns the person to the action they started.
 - NGO applications require a manual review. A pending application does not grant NGO claim or alert access.
 - Weekly digest emails use SES and are subject to SES identity verification and production access.
 - The Post Office and Community Board retain separate routes and data partitions.
