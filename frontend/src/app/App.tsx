@@ -532,7 +532,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     for (let index = 1; index <= insertionSamples; index += 1) {
       points.push({ x: target.x, y: target.y + 30 * index / insertionSamples })
     }
-    const pathOffsetY = 24
+    const pathOffsetY = 98
     for (const point of points) point.y += pathOffsetY
     const frames: Keyframe[] = points.map((point, index) => {
       const previous = points[Math.max(0, index - 1)]
