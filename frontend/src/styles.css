@@ -432,12 +432,11 @@ body{background:#edf5f8;color:#2b4652}
 .winter-rescue-alerts form small{font-size:9px;line-height:1.6;color:#788780}
 .ngo-alert-preference{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:8px 10px;margin-top:7px;background:#ffffffc7;border:1px solid #dce8e3;font-size:9px;color:#50665a}
 .ngo-alert-preference .quiet-link{font-size:9px;color:#476d57}
-.google-signin-button{width:100%;justify-content:center;margin:0 0 12px}
 .join-card form .subscription-consent{display:flex;grid-column:1/-1;align-items:flex-start;gap:8px;color:#68776d;font-size:9px;line-height:1.5}
 .join-card form .subscription-consent input{width:14px;height:14px;flex:none;margin:2px 0 0}
-.oauth-callback{padding-top:80px;padding-bottom:100px;min-height:400px}
-.oauth-callback h1{font-family:var(--serif);font-size:clamp(36px,5vw,58px);font-weight:400;margin:12px 0}
-.oauth-callback .button{margin-top:12px}
+.email-preferences{padding-top:80px;padding-bottom:100px;min-height:400px}
+.email-preferences h1{font-family:var(--serif);font-size:clamp(36px,5vw,58px);font-weight:400;margin:12px 0}
+.email-preferences .button{margin-top:12px}
 .winter-rescue-ngo{display:grid;grid-template-columns:1fr 300px;gap:40px;align-items:center;padding:38px 30px;border:1px solid #d6e2d9;background:linear-gradient(120deg,#eef4ea,#f8f6ed)}
 .winter-rescue-ngo-card{display:grid;justify-items:start;gap:11px;padding:20px;background:#ffffffb5;border:1px solid #dfe5dc}
 .winter-rescue-ngo-card>svg{color:#648168}.winter-rescue-ngo-card>b{color:#395b43;font:500 15px var(--serif)}.winter-rescue-ngo-card>span{color:#7a857b;font-size:9px;line-height:1.6}.winter-rescue-ngo-card .button{margin-top:3px;font-size:9px}

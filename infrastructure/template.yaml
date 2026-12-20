@@ -9,21 +9,9 @@ Parameters:
   FrontendUrl:
     Type: String
     Default: http://localhost:5173
-    Description: Frontend origin used in sign-in callbacks and email links.
-  GoogleOAuthClientId:
-    Type: String
-    Default: ''
-    Description: Google OAuth web client ID. Configure after creating OAuth credentials in Google Cloud.
-  GoogleOAuthClientSecret:
-    Type: String
-    NoEcho: true
-    Default: ''
-    Description: Google OAuth client secret. Never commit this value.
+    Description: Frontend origin used in email links.
 Conditions:
   HasNotificationFromEmail: !Not [!Equals [!Ref NotificationFromEmail, '']]
-  HasGoogleOAuthCredentials: !And
-    - !Not [!Equals [!Ref GoogleOAuthClientId, '']]
-    - !Not [!Equals [!Ref GoogleOAuthClientSecret, '']]
 Globals:
   Function:
     Runtime: python3.12
@@ -80,42 +68,6 @@ Resources:
         - ALLOW_USER_SRP_AUTH
         - ALLOW_USER_PASSWORD_AUTH
         - ALLOW_REFRESH_TOKEN_AUTH
-  AloraUserPoolDomain:
-    Type: AWS::Cognito::UserPoolDomain
-    Properties:
-      Domain: !Sub 'alora-${AWS::AccountId}-${AWS::Region}'
-      UserPoolId: !Ref AloraUserPool
-  GoogleIdentityProvider:
-    Type: AWS::Cognito::UserPoolIdentityProvider
-    Condition: HasGoogleOAuthCredentials
-    Properties:
-      ProviderName: Google
-      ProviderType: Google
-      UserPoolId: !Ref AloraUserPool
-      ProviderDetails:
-        client_id: !Ref GoogleOAuthClientId
-        client_secret: !Ref GoogleOAuthClientSecret
-        authorize_scopes: openid email profile
-      AttributeMapping:
-        email: email
-        name: name
-        email_verified: email_verified
-  GoogleOAuthUserPoolClient:
-    Type: AWS::Cognito::UserPoolClient
-    Condition: HasGoogleOAuthCredentials
-    DependsOn: GoogleIdentityProvider
-    Properties:
-      UserPoolId: !Ref AloraUserPool
-      ClientName: alora-google-web
-      GenerateSecret: false
-      AllowedOAuthFlowsUserPoolClient: true
-      AllowedOAuthFlows: [code]
-      AllowedOAuthScopes: [openid, email, profile]
-      SupportedIdentityProviders: [COGNITO, Google]
-      CallbackURLs:
-        - !Sub '${FrontendUrl}/oauth/callback'
-      LogoutURLs:
-        - !Ref FrontendUrl
   VerifiedNGOs:
     Type: AWS::Cognito::UserPoolGroup
     Properties:
@@ -578,16 +530,6 @@ Outputs:
   NgoNotificationsApi:
     Description: Verified NGO local alert preferences endpoint
     Value: !Sub https://${ServerlessRestApi}.execute-api.${AWS::Region}.amazonaws.com/Prod/ngo-notifications
-  CognitoDomain:
-    Description: Cognito hosted sign-in domain for Google federation
-    Value: !Sub https://alora-${AWS::AccountId}-${AWS::Region}.auth.${AWS::Region}.amazoncognito.com
-  GoogleOAuthCallback:
-    Description: Google OAuth callback URI to register in Google Cloud
-    Value: !Sub https://alora-${AWS::AccountId}-${AWS::Region}.auth.${AWS::Region}.amazoncognito.com/oauth2/idpresponse
-  CognitoOAuthClientId:
-    Condition: HasGoogleOAuthCredentials
-    Description: Google-enabled Cognito app client ID; present only when Google credentials are configured
-    Value: !Ref GoogleOAuthUserPoolClient
   EmailSendingConfigured:
     Description: Whether a sender address was supplied to the email delivery functions
     Value: !If [HasNotificationFromEmail, 'true', 'false']

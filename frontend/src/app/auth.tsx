@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { useLocation, useNavigate } from 'react-router-dom'
-import { beginGoogleSignIn, finishGoogleSignIn, googleSignInEnabled, refreshCognitoSession, signIn, signOut } from './foodshareApi'
+import { refreshCognitoSession, signIn, signOut } from './foodshareApi'
 import type { CognitoSession } from './foodshareApi'
 
 const SESSION_KEY = 'alora.cognito.session'
@@ -15,16 +14,12 @@ function readStoredSession(): CognitoSession | null {
   } catch { return null }
 }
 
-type AuthValue = { idToken: string; signedIn: boolean; ready: boolean; googleEnabled: boolean; googleError: string; signInWithPassword: (email: string, password: string) => Promise<void>; signInWithGoogle: () => Promise<void>; clearGoogleError: () => void; signOut: () => Promise<void> }
+type AuthValue = { idToken: string; signedIn: boolean; ready: boolean; signInWithPassword: (email: string, password: string) => Promise<void>; signOut: () => Promise<void> }
 const AuthContext = createContext<AuthValue | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<CognitoSession | null>(null)
   const [ready, setReady] = useState(false)
-  const [googleError, setGoogleError] = useState('')
-  const exchangeStarted = useRef(false)
-  const location = useLocation()
-  const navigate = useNavigate()
   useEffect(() => {
     let cancelled = false
     async function restore() {
@@ -61,17 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem(SESSION_KEY)
     if (active) await signOut(active.accessToken)
   }
-  useEffect(() => {
-    if (location.pathname !== '/oauth/callback') { exchangeStarted.current = false; return }
-    if (exchangeStarted.current) return
-    exchangeStarted.current = true
-    finishGoogleSignIn().then(next => {
-      sessionStorage.setItem(SESSION_KEY, JSON.stringify(next))
-      setSession(next)
-      navigate('/', { replace: true })
-    }).catch(error => setGoogleError(error instanceof Error ? error.message : 'Google sign-in could not be completed.'))
-  }, [location.pathname, navigate])
-  return <AuthContext.Provider value={{ idToken: session?.idToken || '', signedIn: Boolean(session), ready, googleEnabled: googleSignInEnabled, googleError, signInWithPassword, signInWithGoogle: beginGoogleSignIn, clearGoogleError: () => setGoogleError(''), signOut: logOut }}>{children}</AuthContext.Provider>
+  return <AuthContext.Provider value={{ idToken: session?.idToken || '', signedIn: Boolean(session), ready, signInWithPassword, signOut: logOut }}>{children}</AuthContext.Provider>
 }
 
 export function useAuth() {

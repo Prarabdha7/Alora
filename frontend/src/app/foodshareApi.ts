@@ -28,8 +28,6 @@ type DonationList = { items: Donation[]; nextToken: string | null }
 const apiBase = (import.meta.env.VITE_DONATIONS_API_URL || '').replace(/\/$/, '')
 const clientId = import.meta.env.VITE_COGNITO_CLIENT_ID || ''
 const region = import.meta.env.VITE_COGNITO_REGION || ''
-const cognitoDomain = (import.meta.env.VITE_COGNITO_DOMAIN || '').replace(/\/$/, '')
-const oauthClientId = import.meta.env.VITE_COGNITO_OAUTH_CLIENT_ID || ''
 
 export const donationsApiEnabled = Boolean(apiBase)
 
@@ -155,63 +153,6 @@ export async function completeDonation(donationId: string, idToken: string) {
   return apiRequest<{ donation: Donation; message: string }>(`${apiBase}/${encodeURIComponent(donationId)}/confirm-pickup`, idToken, {
     method: 'POST', body: JSON.stringify({}),
   })
-}
-
-export const googleSignInEnabled = Boolean(cognitoDomain && oauthClientId)
-
-function base64Url(bytes: Uint8Array) {
-  let binary = ''
-  bytes.forEach(byte => { binary += String.fromCharCode(byte) })
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-}
-
-function randomVerifier() {
-  const bytes = crypto.getRandomValues(new Uint8Array(48))
-  return base64Url(bytes)
-}
-
-export async function beginGoogleSignIn() {
-  if (!googleSignInEnabled) throw new Error('Google sign-in is not configured for this app yet.')
-  const verifier = randomVerifier()
-  const state = randomVerifier()
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))
-  const callback = `${window.location.origin}/oauth/callback`
-  sessionStorage.setItem('alora.oauth.verifier', verifier)
-  sessionStorage.setItem('alora.oauth.state', state)
-  const query = new URLSearchParams({
-    client_id: oauthClientId,
-    response_type: 'code',
-    scope: 'openid email profile',
-    redirect_uri: callback,
-    identity_provider: 'Google',
-    state,
-    code_challenge: base64Url(new Uint8Array(digest)),
-    code_challenge_method: 'S256',
-  })
-  window.location.assign(`${cognitoDomain}/oauth2/authorize?${query}`)
-}
-
-export async function finishGoogleSignIn(): Promise<CognitoSession> {
-  const query = new URLSearchParams(window.location.search)
-  const code = query.get('code')
-  const returnedState = query.get('state')
-  const savedState = sessionStorage.getItem('alora.oauth.state')
-  const verifier = sessionStorage.getItem('alora.oauth.verifier')
-  sessionStorage.removeItem('alora.oauth.state')
-  sessionStorage.removeItem('alora.oauth.verifier')
-  if (query.get('error')) throw new Error(query.get('error_description') || 'Google sign-in was cancelled.')
-  if (!code || !returnedState || !savedState || returnedState !== savedState || !verifier) throw new Error('Google sign-in could not be verified. Please try again.')
-  const response = await fetch(`${cognitoDomain}/oauth2/token`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      grant_type: 'authorization_code', client_id: oauthClientId, code,
-      redirect_uri: `${window.location.origin}/oauth/callback`, code_verifier: verifier,
-    }),
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok || !data.id_token || !data.access_token) throw new Error(data.error_description || data.error || 'Google sign-in could not be completed.')
-  return { idToken: data.id_token as string, accessToken: data.access_token as string, refreshToken: typeof data.refresh_token === 'string' ? data.refresh_token : undefined, expiresAt: Date.now() + (typeof data.expires_in === 'number' ? data.expires_in : 3600) * 1000 }
 }
 
 export type NgoAlertPreference = { locality: string; region: string; alertsEnabled: boolean }

@@ -358,7 +358,7 @@ function SignInModal({ title, onClose, onSignedIn, error, setError }: { title: s
 }
 
 function AccountModal({ error, setError, onClose }: { error: string; setError: (value: string) => void; onClose: () => void }) {
-  const { signInWithPassword, signInWithGoogle, googleEnabled, googleError, clearGoogleError } = useAuth()
+  const { signInWithPassword } = useAuth()
   const [mode, setMode] = useState<'signin' | 'signup' | 'confirm'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -380,12 +380,7 @@ function AccountModal({ error, setError, onClose }: { error: string; setError: (
       await signInWithPassword(email, password); onClose()
     } catch (issue) { setError(issue instanceof Error ? issue.message : 'Could not complete the account request.') }
   }
-  return <Modal title={mode === 'signup' ? 'Create your Alora account.' : mode === 'confirm' ? 'Confirm your email.' : 'Welcome back.'} subtitle={mode === 'signup' ? 'Use a verified email to help neighbours connect safely.' : mode === 'confirm' ? `Enter the code sent to ${email}.` : 'Sign in to manage offerings, claims, and community posts.'} onClose={onClose}>{mode === 'signin' && googleEnabled && <button className="button button-light google-signin-button" type="button" onClick={() => { clearGoogleError(); void signInWithGoogle().catch(issue => setError(issue instanceof Error ? issue.message : 'Could not start Google sign-in.')) }}>Continue with Google <ArrowUpRight size={15} /></button>}{mode === 'signin' && googleError && <p className="api-notice" role="alert">{googleError}</p>}<form className="modal-form" onSubmit={submit}>{mode === 'signup' && <label>Your name<input name="fullName" autoComplete="name" required maxLength={100} /></label>}{mode !== 'confirm' ? <><label>Email address<input name="email" type="email" autoComplete="email" required onChange={event => setEmail(event.target.value)} /></label><label>Password<input name="password" type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} minLength={10} required onChange={event => setPassword(event.target.value)} /></label></> : <label>Email confirmation code<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label>}{notice && <p className="api-notice" role="status">{notice}</p>}{error && <p className="api-notice" role="alert">{error}</p>}<button className="button button-green" type="submit">{mode === 'signup' ? 'Create account' : mode === 'confirm' ? 'Confirm and sign in' : 'Sign in'} <ArrowUpRight size={15} /></button></form>{mode !== 'confirm' && <button className="quiet-link" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setNotice('') }}>{mode === 'signin' ? 'New to Alora? Create an account' : 'Already have an account? Sign in'}</button>}</Modal>
-}
-
-function OAuthCallback() {
-  const { googleError, googleEnabled, signInWithGoogle } = useAuth()
-  return <section className="subpage wrap oauth-callback" aria-live="polite"><p className="eyebrow">ALORA ACCOUNT</p><h1>{googleError ? 'Sign-in paused.' : 'Finishing sign-in…'}</h1>{googleError && <><p className="api-notice" role="alert">{googleError}</p>{googleEnabled && <button className="button button-green" onClick={() => void signInWithGoogle()}>Try Google again <ArrowUpRight size={15} /></button>}</>}</section>
+  return <Modal title={mode === 'signup' ? 'Create your Alora account.' : mode === 'confirm' ? 'Confirm your email.' : 'Welcome back.'} subtitle={mode === 'signup' ? 'Use a verified email to help neighbours connect safely.' : mode === 'confirm' ? `Enter the code sent to ${email}.` : 'Sign in to manage offerings, claims, and community posts.'} onClose={onClose}><form className="modal-form" onSubmit={submit}>{mode === 'signup' && <label>Your name<input name="fullName" autoComplete="name" required maxLength={100} /></label>}{mode !== 'confirm' ? <><label>Email address<input name="email" type="email" autoComplete="email" required onChange={event => setEmail(event.target.value)} /></label><label>Password<input name="password" type="password" autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} minLength={10} required onChange={event => setPassword(event.target.value)} /></label></> : <label>Email confirmation code<input name="code" inputMode="numeric" autoComplete="one-time-code" required /></label>}{notice && <p className="api-notice" role="status">{notice}</p>}{error && <p className="api-notice" role="alert">{error}</p>}<button className="button button-green" type="submit">{mode === 'signup' ? 'Create account' : mode === 'confirm' ? 'Confirm and sign in' : 'Sign in'} <ArrowUpRight size={15} /></button></form>{mode !== 'confirm' && <button className="quiet-link" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setNotice('') }}>{mode === 'signin' ? 'New to Alora? Create an account' : 'Already have an account? Sign in'}</button>}</Modal>
 }
 
 function Unsubscribe() {
@@ -402,7 +397,7 @@ function Unsubscribe() {
     try { setMessage(await unsubscribeFromUpdates(token)); setDone(true) }
     catch (issue) { setError(issue instanceof Error ? issue.message : 'Could not unsubscribe this email.') }
   }
-  return <section className="subpage wrap oauth-callback"><p className="eyebrow">ALORA EMAIL PREFERENCES</p><h1>{error ? 'We couldn’t update that.' : 'Your email preferences.'}</h1>{error ? <p className="api-notice" role="alert">{error}</p> : <p className="api-notice" role="status">{message}</p>}{!done && !error && <button className="button button-light" onClick={() => void unsubscribe()}>Unsubscribe from weekly updates</button>}<Link className="button button-green" to="/">Back to Alora <ArrowUpRight size={15} /></Link></section>
+  return <section className="subpage wrap email-preferences"><p className="eyebrow">ALORA EMAIL PREFERENCES</p><h1>{error ? 'We couldn’t update that.' : 'Your email preferences.'}</h1>{error ? <p className="api-notice" role="alert">{error}</p> : <p className="api-notice" role="status">{message}</p>}{!done && !error && <button className="button button-light" onClick={() => void unsubscribe()}>Unsubscribe from weekly updates</button>}<Link className="button button-green" to="/">Back to Alora <ArrowUpRight size={15} /></Link></section>
 }
 
 function PostOffice({ community = false }: { community?: boolean }) {
@@ -607,7 +602,7 @@ function NotFound() { return <section className="not-found wrap"><Snowflake size
 
 function AppShell() {
   const { pathname } = useLocation()
-  return <div className={pathname === '/' ? 'site-shell home-shell' : 'site-shell'}>{!/^\/foodshare\/*$/i.test(pathname) && <div className="snow-overlay" aria-hidden="true"/>}<Header /><main><Routes><Route path="/" element={<Home />} /><Route path="/foodshare" element={<FoodShare />} /><Route path="/winter-wedding-rescue" element={<WinterWeddingRescue />} /><Route path="/postoffice" element={<PostOffice />} /><Route path="/board" element={<PostOffice community />} /><Route path="/impact" element={<Impact />} /><Route path="/oauth/callback" element={<OAuthCallback />} /><Route path="/unsubscribe" element={<Unsubscribe />} /><Route path="*" element={<NotFound />} /></Routes></main><Footer /></div>
+  return <div className={pathname === '/' ? 'site-shell home-shell' : 'site-shell'}>{!/^\/foodshare\/*$/i.test(pathname) && <div className="snow-overlay" aria-hidden="true"/>}<Header /><main><Routes><Route path="/" element={<Home />} /><Route path="/foodshare" element={<FoodShare />} /><Route path="/winter-wedding-rescue" element={<WinterWeddingRescue />} /><Route path="/postoffice" element={<PostOffice />} /><Route path="/board" element={<PostOffice community />} /><Route path="/impact" element={<Impact />} /><Route path="/unsubscribe" element={<Unsubscribe />} /><Route path="*" element={<NotFound />} /></Routes></main><Footer /></div>
 }
 
 export default function App() { return <AuthProvider><AppShell /></AuthProvider> }
