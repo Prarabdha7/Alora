@@ -396,6 +396,8 @@ function PostOffice({ community = false }: { community?: boolean }) {
   const [mailboxRattle, setMailboxRattle] = useState(false)
   const mailboxRef = useRef<HTMLDivElement>(null)
   const flightLetterRef = useRef<HTMLDivElement>(null)
+  const notesMutationRef = useRef(0)
+  const localNotesRef = useRef<Note[]>([])
   const [remoteEnabled, setRemoteEnabled] = useState(postOfficeApiEnabled)
   const [showSignIn, setShowSignIn] = useState(false)
   const [authIntent, setAuthIntent] = useState<'compose' | 'like' | 'reply' | 'post' | null>(null)
@@ -409,26 +411,32 @@ function PostOffice({ community = false }: { community?: boolean }) {
   useEffect(() => {
     if (!postOfficeApiEnabled) { setNotes([]); setRemoteEnabled(false); return }
     let cancelled = false
+    const revisionAtStart = notesMutationRef.current
     fetchPostOfficeNotes(filter, community ? 'community' : 'postoffice').then(remoteNotes => {
-      if (!cancelled) { setNotes(remoteNotes); setRemoteEnabled(true) }
+      if (!cancelled && revisionAtStart === notesMutationRef.current) {
+        const localNotes = localNotesRef.current.filter(note => filter === 'all' || note.category === filter)
+        setNotes([...remoteNotes, ...localNotes.filter(note => !remoteNotes.some(remote => remote.id === note.id))])
+        setRemoteEnabled(true)
+      }
     }).catch(() => {
-      if (!cancelled) { setNotes([]); setRemoteEnabled(false) }
+      if (!cancelled && revisionAtStart === notesMutationRef.current) { setNotes([]); setRemoteEnabled(false) }
     })
     return () => { cancelled = true }
   }, [filter, community])
   async function pinDeliveredLetter(draft: PostOfficeDraft, idTokenAfterSignIn = idToken) {
     let fresh: Note = { id: String(Date.now()), ...draft, date: 'Just now', likes: 0, replies: [] }
-    if (remoteEnabled) {
+    if (postOfficeApiEnabled) {
       try { fresh = await createPostOfficeNote(draft, idTokenAfterSignIn) }
       catch (error) { setToast(error instanceof Error ? error.message : 'Could not post your note.'); setTimeout(() => setToast(''), 3200); setMailFlight(null); return }
-    } else if (postOfficeApiEnabled) {
-      setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 3200); return
     } else {
       setToast('The Post Office is not connected to AWS yet. No note was saved.'); setTimeout(() => setToast(''), 3200); setMailFlight(null); return
     }
-    setNotes(current => [fresh, ...current]); setFilter('all'); setMailboxRattle(true)
-    setTimeout(() => setMailboxRattle(false), 520)
-    setToast('Your letter has arrived and is pinned on the board.')
+    localNotesRef.current = [fresh, ...localNotesRef.current.filter(note => note.id !== fresh.id)]
+    notesMutationRef.current += 1
+    setRemoteEnabled(true)
+    setNotes(current => [fresh, ...current]); setFilter('all')
+    if (!community) { setMailboxRattle(true); setTimeout(() => setMailboxRattle(false), 520) }
+    setToast(community ? 'Your post is now on the Community Board.' : 'Your letter has arrived and is pinned on the board.')
     setTimeout(() => setToast(''), 3200)
     requestAnimationFrame(() => document.getElementById('winter-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
@@ -504,6 +512,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
       return
     }
     setCompose(false)
+    if (community) { void pinDeliveredLetter(draft); return }
     setMailFlight({ draft, startX: rect.left + rect.width / 2, startY: rect.top + rect.height / 2 })
     document.documentElement.style.scrollBehavior = 'auto'
     window.scrollTo(0, 0)
@@ -574,7 +583,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     {!community && <div className="postoffice-sleigh-row"><span>✳ A LITTLE WINTER MAGIC, ON ITS WAY</span><button className={`postoffice-sleigh min-h-11${sleighFlying ? ' flying' : ''}`} type="button" onClick={() => setSleighFlying(true)} onAnimationEnd={() => setSleighFlying(false)} aria-label="Send Santa and the reindeer flying across the Post Office">{sleighImageFailed ? <Sparkles size={36} className="mx-auto text-[#782c37]" aria-hidden="true" /> : <img src={SantaReindeer} alt="" onError={() => setSleighImageFailed(true)} />}</button></div>}
     <section className="board-area" id="winter-board"><div className="board-title"><div><p className="eyebrow">PINNED WITH A LITTLE LOVE</p><h2>{title}<span>.</span></h2><p>Take a peek at the category. Open a note when it calls to you.</p>{postOfficeApiEnabled && !remoteEnabled && <p className="api-notice">The shared board is offline. Posting, likes, and replies are paused until it reconnects.</p>}</div><div className="board-live"><span className="live-dot" /> THE BOARD IS OPEN</div></div>
       <div className="board-filters" role="group" aria-label="Filter community notes"><button className={filter === 'all' ? 'filter-chip active' : 'filter-chip'} onClick={() => setFilter('all')}>{community ? 'All posts' : 'All notes'} <span>{notes.length}</span></button>{boardCategories.map(category => <button key={category} className={`filter-chip ${filter === category ? 'active' : ''}`} onClick={() => setFilter(category)}><i className={`category-dot ${categories[category].color}`} />{categories[category].label}</button>)}</div>
-      <div className="cork-board"><div className="cork-texture" aria-hidden="true"/><div className="scattered-notes">{visible.map((note, index) => <button key={note.id} className={`pinned-note paper-${categories[note.category].color}`} onClick={() => setOpened(note)} style={{ '--turn': `${[-5, 3, -2, 4, 1, -4, 5, -1][index % 8]}deg`, '--lift': `${[-8, 11, -4, 8, -11, 4, 10, -6][index % 8]}px`, '--layer': index % 4 } as CSSProperties} aria-label={`Open ${categories[note.category].label} note from ${note.author}`}><span className="pushpin" aria-hidden="true"/><span className="pinned-label"><b>{categories[note.category].icon}</b>{categories[note.category].label}</span><span className="pinned-read">Open to read <ArrowUpRight size={13} /></span></button>)}</div>{visible.length === 0 && <div className="board-empty"><Snowflake /><b>No notes in this corner yet.</b><span>Be the first to leave a little warmth.</span><button onClick={beginCompose}>Write a note <ArrowRight size={14} /></button></div>}</div>
+      <div className="cork-board"><div className="cork-texture" aria-hidden="true"/><div className="scattered-notes">{visible.map((note, index) => <button key={note.id} className={`pinned-note paper-${categories[note.category].color}`} onClick={() => setOpened(note)} style={{ '--turn': `${[-5, 3, -2, 4, 1, -4, 5, -1][index % 8]}deg`, '--lift': `${[-8, 11, -4, 8, -11, 4, 10, -6][index % 8]}px`, '--layer': index % 4 } as CSSProperties} aria-label={`Open ${categories[note.category].label} note from ${note.author}`}><span className="pushpin" aria-hidden="true"/><span className="pinned-label"><b>{categories[note.category].icon}</b>{categories[note.category].label}</span><span className="pinned-read">Open to read <ArrowUpRight size={13} /></span></button>)}</div>{visible.length === 0 && <div className="board-empty"><Snowflake /><b>{community ? 'Nothing shared on the board yet.' : 'No notes in this corner yet.'}</b><span>{community ? 'Be the first to ask for help or offer something.' : 'Be the first to leave a little warmth.'}</span><button onClick={beginCompose}>{community ? 'Post a request or offer' : 'Write a note'} <ArrowRight size={14} /></button></div>}</div>
       <div className="board-bottom-note"><span><Sparkles size={14} /> A little reminder: kindness is always in season.</span><button className="quiet-link" onClick={beginCompose}>Have something to share? <b>Leave a note <ArrowUpRight size={14} /></b></button></div>
     </section>
     {!community && <section className="post-how"><div><p className="eyebrow">SMALL NOTES, BIG FEELING</p><h2>Kindness finds<br />its way <em>around.</em></h2><p>Pick a colour that feels like you. Write from the heart. Someone out there might need to read it today.</p></div><div className="post-steps"><div><span>01</span><b>Choose your colour</b><small>Ask, encourage, wish, write, or say thanks.</small></div><div><span>02</span><b>Write from the heart</b><small>A few words can mean more than you know.</small></div><div><span>03</span><b>Pin it for everyone</b><small>Your neighbours can open and reply to your note.</small></div></div></section>}

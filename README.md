@@ -2,21 +2,21 @@
 
 # ALORA
 
-### A little warmth travels a long way.
+### Community, together.
 
-**A community platform for sharing surplus food, helping neighbours, and seeing local impact grow.**
+**A shared table for surplus food, practical help, and small acts of care.**
 
 <p>
-  <a href="https://alora.amplify.app">Open the live app</a>
-  &nbsp;·&nbsp; <a href="#how-it-fits-together">Architecture</a>
-  &nbsp;·&nbsp; <a href="#run-the-frontend-locally">Run locally</a>
-  &nbsp;·&nbsp; <a href="#more-documentation">Documentation</a>
+  <a href="https://alora.amplify.app">Live application</a>
+  &nbsp;·&nbsp; <a href="#the-platform">The platform</a>
+  &nbsp;·&nbsp; <a href="#architecture">Architecture</a>
+  &nbsp;·&nbsp; <a href="#local-development">Local development</a>
 </p>
 
 <p>
-  <img alt="React and Vite" src="https://img.shields.io/badge/Frontend-React%20%2B%20Vite-315747?style=flat-square" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/Language-TypeScript-557b8d?style=flat-square" />
-  <img alt="Python and AWS SAM" src="https://img.shields.io/badge/Backend-Python%20%2B%20AWS%20SAM-98765a?style=flat-square" />
+  <img alt="React and Vite" src="https://img.shields.io/badge/React-Vite-315747?style=flat-square" />
+  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-frontend-557b8d?style=flat-square" />
+  <img alt="Python and AWS SAM" src="https://img.shields.io/badge/Python-AWS%20SAM-98765a?style=flat-square" />
 </p>
 
 <img src="frontend/public/impact-sharing-table.webp" alt="A neighbour sharing a warm food parcel" width="760" />
@@ -25,59 +25,42 @@
 
 ---
 
-## Why Alora
+Alora connects neighbours, food partners, and community organisations around food that can still be shared. People can offer surplus food, find nearby offerings, coordinate collection, and see activity reflected in live impact totals. The platform also includes a neighbourhood help exchange and a seasonal Post Office for public notes.
 
-Good food can be left over after a meal, a celebration, or a busy day. Alora gives people and local organisations one place to offer it, find it, and coordinate a safe pickup. The project also makes room for small acts of neighbourly care through its Post Office and Community Board.
+## The platform
 
-Alora is being built as a hackathon product proposal and working demonstration. Its impact numbers come from real records in the shared database; the app does not turn estimates into claims about meals or people reached.
-
-<details>
-<summary><strong>Project at a glance</strong></summary>
-<br />
-
-| | |
+| Experience | What it does |
 | --- | --- |
-| **Live app** | [alora.amplify.app](https://alora.amplify.app) |
-| **Frontend** | React, TypeScript, Vite, and Tailwind CSS |
-| **Backend** | API Gateway, Python Lambda, DynamoDB, and Cognito |
-| **Hosting and infrastructure** | AWS Amplify and AWS SAM |
-| **AWS region** | `ap-southeast-2` |
-| **Authentication** | Cognito email and password |
+| **FoodShare** | Lists available food, lets account holders offer food or express interest, and reserves an offer for one claimer. |
+| **Pickup coordination** | Donor and claimer each confirm collection before a rescue is marked complete. |
+| **Winter wedding rescue** | Helps hosts share time-sensitive wedding food with manually verified NGOs. |
+| **Community Board** | Brings help requests and offers together. Posting, replies, and reactions use an Alora account. |
+| **Winter Post Office** | Shares public kindness notes and replies, with account-based help requests. |
+| **Live impact** | Counts real offering, claim, and completed-pickup records from AWS. |
+| **Email updates** | Supports an opt-in weekly impact digest, pickup notices, and locality-based alerts for verified NGOs. |
 
-</details>
+Food discovery does not reveal donor or claimer contact details. Email addresses are shared between the two parties only after a successful claim.
 
-## What you can do
-
-| Area | What it supports |
-| --- | --- |
-| **FoodShare** | Browse local food offers, post surplus food, express interest, and reserve an offer. Posting, claiming, and sharing contact interest require an Alora account. |
-| **Pickup coordination** | Donors and claimers confirm collection; a rescue is marked complete after both confirm. |
-| **Winter wedding rescue** | Share time-sensitive wedding food with verified local NGOs. |
-| **Post Office** | Leave public kindness notes and replies. Help requests need an account, and reactions are tied to a signed-in account. |
-| **Community Board** | Browse the shared help exchange; sign in or create an account to post, reply, or leave a reaction. |
-| **Impact** | See counts calculated from live donation records. |
-| **Email updates and notices** | Join an opt-in weekly impact digest, receive pickup confirmations, and let verified NGOs opt in to local urgent-food alerts. Delivery depends on Amazon SES approval. |
-
-## How it fits together
+## Architecture
 
 ```mermaid
 flowchart LR
-    Person[Neighbours and NGOs] --> Web[React + Vite app]
-    Web --> Auth[Amazon Cognito<br/>email and password]
+    Neighbours[Neighbours and NGOs] --> Web[React and Vite]
+    Web --> Auth[Amazon Cognito]
     Web --> API[Amazon API Gateway]
-    API --> Functions[AWS Lambda<br/>Python]
-    Functions --> Records[(Amazon DynamoDB)]
-    Functions --> Mail[Amazon SES<br/>opt-in email]
-    Web --> Hosting[AWS Amplify Hosting]
+    API --> Lambda[Python Lambda]
+    Lambda --> Data[(Amazon DynamoDB)]
+    Lambda --> SES[Amazon SES]
+    Web --> Hosting[AWS Amplify]
 ```
 
-The frontend is hosted by AWS Amplify. AWS SAM defines the API, Lambda functions, Cognito user pool, DynamoDB tables, and weekly impact digest. Food and account actions use Cognito email/password authentication. Google sign-in is not part of the current setup.
+The frontend is built with React, TypeScript, Vite, and Tailwind CSS. AWS SAM defines the API, Lambda functions, Cognito user pool, DynamoDB tables, and scheduled digest. Email and password sign-up, email confirmation, and sign-in are handled by Cognito.
 
-Small interactions and seasonal motion are included in the app, with reduced-motion preferences respected.
+### Email delivery
 
-## Run the frontend locally
+Amazon SES is the delivery service for Alora’s optional weekly impact digest, pickup confirmations, and urgent local NGO alerts. Email signup is stored only after consent. SES sandbox mode can deliver only to verified recipient addresses; delivery to regular recipients becomes available after the sender identity is verified and AWS grants production access.
 
-Requirements: Node.js 20 or later and npm.
+## Local development
 
 ```bash
 cd frontend
@@ -86,95 +69,24 @@ cp .env.example .env.local
 npm run dev
 ```
 
-Open the local URL printed by Vite. The frontend can start without AWS API URLs, but shared features will report that they are not connected. It does not save pretend food offers or impact records to the browser.
+Add the project’s API and Cognito configuration to `frontend/.env.local`. The variable names are listed in [`frontend/.env.example`](frontend/.env.example). The file stays local and is not part of the repository.
 
-To create the production bundle:
+Create a production frontend bundle with:
 
 ```bash
 npm run build
 ```
 
-## Connect the AWS backend
+## Project layout
 
-Requirements: AWS CLI configured for the project account, AWS SAM CLI, and Docker for local SAM API emulation.
-
-Deploy the SAM stack from the repository root:
-
-```bash
-sam build --template-file infrastructure/template.yaml
-sam deploy --guided --template-file infrastructure/template.yaml
+```text
+frontend/       React application and static media
+backend/        Python Lambda handlers and unit tests
+infrastructure/ AWS SAM template and deployment configuration
+docs/           API contracts, architecture, and development notes
 ```
 
-The stack is named `alora-foundation` and uses `ap-southeast-2` in the project configuration. Review the change set and account costs before confirming a deployment. After deployment, get the frontend API values from the CloudFormation stack outputs:
-
-```bash
-aws cloudformation describe-stacks \
-  --stack-name alora-foundation \
-  --region ap-southeast-2 \
-  --query 'Stacks[0].Outputs[*].[OutputKey,OutputValue]' \
-  --output table
-```
-
-The output names map to frontend variables as follows:
-
-| Frontend variable | CloudFormation output |
-| --- | --- |
-| `VITE_API_BASE_URL` | `PostOfficeApiUrl` |
-| `VITE_DONATIONS_API_URL` | `DonationsApi` |
-| `VITE_SUBSCRIPTIONS_API_URL` | `SubscriptionsApi` |
-| `VITE_IMPACT_API_URL` | `ImpactApi` |
-| `VITE_COGNITO_CLIENT_ID` | `CognitoUserPoolClientId` |
-| `VITE_COGNITO_REGION` | AWS region, currently `ap-southeast-2` |
-
-## Configure the frontend
-
-`frontend/.env.example` is the template. For local development, put values in `frontend/.env.local`. For the deployed website, add the same variables in **AWS Amplify → Alora app → Environment variables**, for the `production` environment, then start a new deployment. Amplify builds the frontend from the repository root using `amplify.yml` and publishes `frontend/dist`.
-
-```dotenv
-VITE_API_BASE_URL=<PostOfficeApiUrl output>
-VITE_DONATIONS_API_URL=<DonationsApi output>
-VITE_SUBSCRIPTIONS_API_URL=<SubscriptionsApi output>
-VITE_IMPACT_API_URL=<ImpactApi output>
-VITE_COGNITO_REGION=ap-southeast-2
-VITE_COGNITO_CLIENT_ID=<CognitoUserPoolClientId output>
-VITE_EMAIL_UPDATES_ENABLED=false
-```
-
-These `VITE_*` values are included in the browser bundle. API URLs, Cognito region, and the public Cognito client ID are configuration, not credentials. **Never put AWS access keys, database credentials, or private service keys in a `VITE_*` variable.** Keep `.env.local` out of Git and do not upload it to the repository. `.env.example` contains names and safe placeholders only.
-
-Email signups are stored only after explicit consent. Leave `VITE_EMAIL_UPDATES_ENABLED=false` while Amazon SES production access is pending. AWS SES sandbox mode only sends to verified recipient addresses. After AWS grants production access and the sender identity is verified, change the variable to `true` in Amplify and redeploy.
-
-## SES review information
-
-Amazon SES is used for the weekly impact digest, pickup confirmations, and urgent wedding-food alerts sent to verified NGOs that enabled local alerts. AWS may ask for this information in the production access review:
-
-- **Website/application:** `https://alora.amplify.app`
-- **Mail type:** Marketing, because the weekly digest is an opt-in newsletter. The other messages are operational notifications triggered by a pickup or an NGO's saved alert preference.
-- **Volume:** State the expected volume honestly. The current hackathon proposal estimates about **20–25 weekly digest recipients per week**, plus a small number of event-triggered notifications.
-- **Recipient source:** People enter their address and check the consent box on Alora. No purchased or scraped list is used.
-- **Unsubscribe:** Each weekly digest includes a unique unsubscribe link. The unsubscribe endpoint deactivates that address in DynamoDB. Operational messages are sent only for the pickup or alert preference described above.
-- **Bounce/complaint handling:** SES account suppression is enabled for bounces and complaints. Check the SES suppression list and delivery metrics; do not intentionally send to suppressed addresses.
-- **Sample content:** A weekly summary of live Alora counts for available food, completed pickups, and wedding rescues, with a link back to Alora and an unsubscribe link. Pickup emails confirm a completed collection. NGO alerts describe an urgent local wedding-food offer and link to Alora.
-
-It is fine to explain that Alora is a hackathon proposal and demo, as long as that is the real context. Describe the product and its actual consent, unsubscribe, volume, and bounce/complaint processes; do not present demo-only or unbuilt protections as already operating. AWS makes the approval decision.
-
-## Local API emulation
-
-```bash
-sam local start-api --template infrastructure/template.yaml
-```
-
-SAM runs the API and Lambda functions locally. It does not create or emulate the DynamoDB tables, so data-backed routes need the project tables to exist in AWS. See [the API contracts](docs/api-contracts.md) for route behavior and authentication requirements.
-
-## Project notes
-
-- Food offers and account-owned data are associated with verified Cognito user IDs. Public food discovery does not reveal donor or claimer contact details.
-- Protected actions open the same email/password account flow, with a choice to sign in or create an account. After email confirmation, Alora returns the person to the action they started.
-- NGO applications require a manual review. A pending application does not grant NGO claim or alert access.
-- Weekly digest emails use SES and are subject to SES identity verification and production access.
-- The Post Office and Community Board retain separate routes and data partitions.
-
-## More documentation
+## Further reading
 
 - [Architecture and security boundaries](docs/architecture.md)
 - [API contracts](docs/api-contracts.md)
