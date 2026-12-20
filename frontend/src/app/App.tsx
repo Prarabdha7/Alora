@@ -1,11 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, FormEvent, ReactNode } from 'react'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom'
-import HolidayTree from '../assets/holiday-tree.png'
-import HolidayGarland from '../assets/holiday-garland.png'
-import SantaReindeer from '../assets/santa-reindeer.png'
-import Snowman from '../assets/snowman.png'
-import PostOfficeWinterScene from '../assets/postoffice-winter-scene.jpg'
+import SantaReindeer from '../assets/christmas-sleigh.webp'
 import {
   createPostOfficeNote, fetchPostOfficeNotes,
   likePostOfficeNote, postOfficeApiEnabled, replyToPostOfficeNote,
@@ -18,7 +14,6 @@ import type { Donation, DonationDraft, DonationInterest } from './foodshareApi'
 import { AuthProvider, useAuth } from './auth'
 import { fetchImpactSummary, impactApiEnabled } from './impactApi'
 import WinterWeddingRescue from './WinterWeddingRescue'
-import NoelPost from '../noel-post/App'
 import { subscribeToUpdates, subscriptionsApiEnabled, unsubscribeFromUpdates, weeklyEmailsEnabled } from './subscriptionApi'
 import {
   ArrowDown, ArrowRight, ArrowUpRight, Check,
@@ -67,9 +62,20 @@ function toLocalDateTime(value: Date) {
   return localTime.toISOString().slice(0, 16)
 }
 
+function PostOfficeHolidayTrim() {
+  const [failed, setFailed] = useState(false)
+  if (failed) return null
+  return <div aria-hidden="true" className="wrap pointer-events-none pt-4 sm:pt-6">
+    <div className="overflow-hidden rounded-2xl border border-[#8f723d] bg-[#13241b] shadow-[0_14px_32px_#193a3029]">
+      <img src={`${import.meta.env.BASE_URL}post-office-bells.webp`} onError={() => setFailed(true)} alt="" width={948} height={316} className="block h-auto max-h-[340px] w-full object-cover object-center" />
+    </div>
+  </div>
+}
+
 function Header() {
   const { signedIn, ready, signOut } = useAuth()
   const { pathname } = useLocation()
+  const isPostOffice = /^\/postoffice\/*$/i.test(pathname)
   const [menuOpen, setMenuOpen] = useState(false)
   const [showAccount, setShowAccount] = useState(false)
   const [accountError, setAccountError] = useState('')
@@ -80,22 +86,74 @@ function Header() {
     { to: '/board', label: 'Community board', icon: MessageCircle },
     { to: '/impact', label: 'Our impact', icon: ChartNoAxesColumn },
   ]
-  return <><div className="topline"><Snowflake size={12} /> A season for looking out for one another <span>✦</span></div><header className="site-header">
+  return <><div className="topline"><Snowflake size={14} aria-hidden="true" /> Christmas in the neighbourhood <span aria-hidden="true">✦</span></div><header className="site-header">
     <Link className="brand" to="/" onClick={() => setMenuOpen(false)}><span className="brand-mark"><TreePine size={21} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link>
     <button className="mobile-menu" aria-label={menuOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
     <nav className={menuOpen ? 'main-nav open' : 'main-nav'} aria-label="Main navigation">{nav.map(({ to, label, icon: Icon }) => <NavLink key={to} to={to} onClick={() => setMenuOpen(false)} className={({ isActive }) => isActive ? 'nav-link active' : 'nav-link'}><Icon size={16} strokeWidth={1.7} /><span>{label}</span></NavLink>)}</nav>
     <div className="header-account">{!ready ? <button className="header-cta" disabled>Checking account…</button> : signedIn ? <button className="header-cta" onClick={() => void signOut().catch(error => setAccountError(error instanceof Error ? error.message : 'Could not sign out.'))}>Log out <ArrowUpRight size={15} /></button> : <button className="header-cta" onClick={() => setShowAccount(true)}>Sign in / Sign up <ArrowUpRight size={15} /></button>}</div>
     <Link className="header-cta" to="/postoffice">Leave a kind note <ArrowUpRight size={15} /></Link>
-  </header>{showAccount && <AccountModal error={accountError} setError={setAccountError} onClose={() => setShowAccount(false)} />}{pathname !== '/' && <div className="header-garland" aria-hidden="true"><img src={HolidayGarland} alt="" /></div>}</>
+  </header>{showAccount && <AccountModal error={accountError} setError={setAccountError} onClose={() => setShowAccount(false)} />}{isPostOffice && <PostOfficeHolidayTrim />}</>
 }
 
 function Footer() {
-  return <footer className="site-footer"><div className="footer-main"><Link className="brand footer-brand" to="/"><span className="brand-mark"><TreePine size={20} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link><p>A little warmth travels a long way.<br />Here’s to taking care of each other.</p><div className="footer-links"><Link to="/foodshare">FoodShare</Link><Link to="/winter-wedding-rescue">Wedding rescue</Link><Link to="/postoffice">Post Office</Link><Link to="/noel-post">The Noel Post</Link><Link to="/impact">Our impact</Link></div></div><div className="footer-bottom"><span>© 2026 Alora Community Project</span><span>Made with a little extra warmth <Heart size={12} fill="currentColor" /></span><Link to="/">Back to the top ↑</Link></div></footer>
+  return <footer className="site-footer"><div className="footer-main"><Link className="brand footer-brand" to="/"><span className="brand-mark"><TreePine size={20} /></span><span>alora<small>COMMUNITY, TOGETHER</small></span></Link><p>A little warmth travels a long way.<br />Here’s to taking care of each other.</p><div className="footer-links"><Link to="/foodshare">FoodShare</Link><Link to="/winter-wedding-rescue">Wedding rescue</Link><Link to="/postoffice">Post Office</Link><Link to="/impact">Our impact</Link></div></div><div className="footer-bottom"><span>© 2026 Alora Community Project</span><span>Made with a little extra warmth <Heart size={12} fill="currentColor" /></span><Link to="/">Back to the top ↑</Link></div></footer>
+}
+
+function ChristmasCountdown() {
+  const [now, setNow] = useState(() => new Date())
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const isChristmas = now.getMonth() === 11 && now.getDate() === 25
+  const target = new Date(now.getFullYear() + Number(now.getMonth() === 11 && now.getDate() > 25), 11, 25)
+  const seconds = Math.max(0, Math.ceil((target.getTime() - now.getTime()) / 1000))
+  const units = [
+    ['Days', Math.floor(seconds / 86400)],
+    ['Hours', Math.floor(seconds / 3600) % 24],
+    ['Minutes', Math.floor(seconds / 60) % 60],
+    ['Seconds', seconds % 60],
+  ] as const
+
+  return <section id="countdown" aria-labelledby="countdown-title" className="scroll-mt-4 border-y border-[#d8ae77] bg-[#782c37] text-[#fff2db]">
+    <div className="wrap flex flex-col items-center justify-center gap-4 py-6 text-center md:flex-row md:gap-12 md:text-left">
+      <TreePine size={38} strokeWidth={1.2} aria-hidden="true" className="hidden shrink-0 text-[#f4cc98] lg:block" />
+      <div>
+        <p className="text-sm font-semibold tracking-[.12em] text-[#f4cc98] uppercase">The most wonderful time</p>
+        <h2 id="countdown-title" className="mt-1 font-display text-3xl leading-tight font-semibold sm:text-4xl">{isChristmas ? 'Merry Christmas!' : 'Countdown to Christmas'}</h2>
+      </div>
+      {!isChristmas && <div role="timer" aria-label="Time until Christmas" className="grid w-full max-w-[420px] grid-cols-4">
+        {units.map(([label, value]) => <div key={label} className="min-w-0 px-1 text-center not-first:border-l not-first:border-[#f4cc98]/45 sm:px-3">
+          <div className="font-display text-[clamp(2rem,5vw,3rem)] leading-none font-semibold tabular-nums">{String(value).padStart(2, '0')}</div>
+          <div className="mt-2 text-sm text-[#f4cc98]">{label}</div>
+        </div>)}
+      </div>}
+    </div>
+  </section>
 }
 
 function Home() {
+  const [heroImageFailed, setHeroImageFailed] = useState(false)
+
   return <div className="home-page">
-    <section className="home-hero home-hero-copy wrap"><div className="hero-copy"><p className="eyebrow"><Snowflake size={14} /> COMMUNITY IS THE WARMEST PLACE</p><h1>Good things<br />find their way <em>home.</em></h1><p className="intro">A little kindness can change someone’s whole season. Share a meal, send a note, or find a neighbour who could use a hand.</p><div className="hero-actions"><Link className="button button-green" to="/foodshare">Explore FoodShare <ArrowUpRight size={16} /></Link><Link className="quiet-link" to="/postoffice">Visit the Post Office <ArrowRight size={15} /></Link></div></div></section>
+    <section aria-labelledby="home-title" className="relative isolate flex min-h-[450px] items-center overflow-hidden bg-[#112b24] text-[#fff2d9] sm:min-h-[520px]">
+      {heroImageFailed
+        ? <TreePine aria-hidden="true" strokeWidth={.6} className="absolute right-[9%] bottom-8 size-56 text-[#53806c] sm:size-80" />
+        : <img src={`${import.meta.env.BASE_URL}alora-winter-cabin.webp`} alt="" onError={() => setHeroImageFailed(true)} fetchPriority="high" className="absolute inset-0 h-full w-full object-cover object-[64%_58%] md:object-[center_58%]" />}
+      <div aria-hidden="true" className="absolute inset-0 bg-[linear-gradient(90deg,#101e18fa_0%,#101e18de_38%,#101e1865_100%)] md:bg-[linear-gradient(90deg,#101e18ee_0%,#101e18b3_38%,transparent_84%)]" />
+      <div className="wrap relative py-12 sm:py-16">
+        <p className="inline-flex items-center gap-2 rounded-full border border-[#f4b4ab]/65 bg-[#782c37] px-3 py-1.5 text-sm font-bold tracking-[.1em] text-[#fff2db] uppercase"><Snowflake size={17} aria-hidden="true" /> Christmas in the neighbourhood</p>
+        <h1 id="home-title" className="mt-4 font-display text-[clamp(3rem,7.5vw,7rem)] leading-[.92] font-semibold tracking-[-.045em]">Good things<br />find their way <em className="text-[#f1c589]">home.</em></h1>
+        <p className="mt-5 max-w-[43ch] text-base leading-relaxed text-[#fff2df]">A little kindness can change someone’s whole season. Share a meal, send a note, or find a neighbour who could use a hand.</p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <Link className="inline-flex min-h-11 items-center gap-2 rounded-sm bg-[#efcd97] px-4 text-sm font-bold text-[#202d23]! hover:bg-[#ffe0ac]" to="/foodshare">Explore FoodShare <ArrowUpRight size={16} aria-hidden="true" /></Link>
+          <Link className="inline-flex min-h-11 items-center gap-2 rounded-sm border border-[#e9bd83] bg-[#112b24] px-4 text-sm font-bold text-[#fff2d9]! hover:bg-[#294338]" to="/postoffice">Visit the Post Office <ArrowRight size={16} aria-hidden="true" /></Link>
+        </div>
+      </div>
+    </section>
+    <ChristmasCountdown />
     <section className="home-services wrap"><div className="section-heading"><div><p className="eyebrow">WAYS TO SHOW UP</p><h2>There’s more than one<br />way to <em>make a difference.</em></h2></div><p>Start wherever feels right.<br />We’ll meet you there.</p></div><div className="service-grid">
       <Link className="service-card service-food" to="/foodshare"><span className="service-icon"><HandHeart size={21} /></span><span className="service-number">01 / SHARE A MEAL</span><h3>FoodShare</h3><p>Pass along good food and help make sure a neighbour has what they need.</p><span className="service-link">Find or share food <ArrowUpRight size={15} /></span></Link>
       <Link className="service-card service-post" to="/postoffice"><span className="service-icon"><Mail size={21} /></span><span className="service-number">02 / SEND SOME WARMTH</span><h3>Winter Post Office</h3><p>Leave a little hope, share a wish, or ask your community for support.</p><span className="service-link">Write a note <ArrowUpRight size={15} /></span></Link>
@@ -103,6 +161,49 @@ function Home() {
     </div></section>
     <section className="home-board"><div className="home-board-inner wrap"><div className="board-preview-copy"><p className="eyebrow">PINNED WITH A LITTLE LOVE</p><h2>A few words can<br />make a <em>whole day.</em></h2><p>Read kind thoughts, winter wishes, and requests for a helping hand.</p><Link className="button button-light" to="/board">Read community notes <ArrowUpRight size={15} /></Link></div><div className="preview-papers" aria-label="A preview of colourful notes on the community board"><div className="preview-paper preview-blue"><span>HELP WANTED</span><b>Could use a warm coat, please ♡</b></div><div className="preview-paper preview-yellow"><span>KIND WORDS</span><b>You made it through. That matters.</b></div><div className="preview-paper preview-pink"><span>WINTER WISHES</span><b>Warmth, rest & something to look forward to ✦</b></div></div></div></section>
   </div>
+}
+
+const foodShareFlakes = Array.from({ length: 48 }, (_, i) => {
+  const duration = 6 + ((i * 7) % 11) / 2
+  const size = 2 + (i % 5) * .95
+  return {
+    left: `${(i * 31.73) % 100}%`,
+    top: `${(i * 53.1) % 100}%`,
+    width: size,
+    height: size,
+    opacity: .5 + (i % 5) * .1,
+    animationDuration: `${duration}s`,
+    animationDelay: `${-(i * 1.67) % duration}s`,
+    '--flake-drift': `${(i % 2 ? 1 : -1) * (14 + (i % 7) * 8)}px`,
+  } as CSSProperties
+})
+
+function FoodShareWinterHero() {
+  const [snowing, setSnowing] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
+
+  return <section aria-labelledby="foodshare-title" className="relative isolate mb-5 grid overflow-hidden rounded-2xl bg-[#122b3a] text-[#f8fbff] shadow-[0_14px_36px_#17374625] md:min-h-[460px] md:items-center">
+    <div className="relative z-10 min-w-0 px-5 pt-7 pb-6 sm:px-9 md:w-[55%] md:pt-11 md:pb-[72px] lg:px-12">
+      <p className="flex items-center gap-2 text-sm font-semibold tracking-[.12em] text-[#cce7f4] uppercase"><HeartHandshake size={17} aria-hidden="true" /> FoodShare</p>
+      <h1 id="foodshare-title" className="mt-4 font-[family-name:var(--serif)] text-[clamp(2.55rem,5.8vw,4.9rem)] leading-[1.04] font-medium tracking-[-.045em]">Good food<br /> goes <em className="text-[#f6d49c]">around.</em></h1>
+      <p className="mt-4 max-w-[37ch] text-base leading-relaxed text-[#e7f2f6]">A meal shared is a little more than a meal. Find food nearby, offer what you can, and help good things find their next table.</p>
+      <div className="mt-6 flex flex-wrap items-center gap-3">
+        <a href="#food-listings" className="inline-flex min-h-12 items-center gap-3 rounded-md border border-[#ffe9bb] bg-[#f6d49c] px-4 text-base font-bold text-[#193746]! shadow-md hover:bg-[#ffe6b8] focus-visible:outline-white">Find food nearby <ArrowDown size={18} aria-hidden="true" /></a>
+      </div>
+    </div>
+    <div className="relative aspect-[1.55] overflow-hidden bg-linear-to-b from-[#243f53] to-[#567991] sm:aspect-[2.2] md:absolute md:inset-y-0 md:right-0 md:w-[84%] md:aspect-auto">
+      {imageFailed
+        ? <p className="absolute inset-0 grid place-items-center px-6 text-center text-sm text-white">The winter scene couldn’t load.</p>
+        : <img src={`${import.meta.env.BASE_URL}foodshare-neighborhood.webp`} onError={() => setImageFailed(true)} alt="Warmly lit houses on a snow-covered neighbourhood lane at dusk" width={762} height={506} className="absolute inset-0 h-full w-full object-cover object-[58%_54%]" />}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-linear-to-b from-[#122b3a]/65 via-transparent to-transparent md:bg-[linear-gradient(90deg,#122b3a_0%,#122b3a_15%,#122b3aee_27%,#122b3a80_46%,transparent_68%)]" />
+      {snowing && <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        {foodShareFlakes.map((style, index) => <span key={index} style={style} className="foodshare-flake absolute rounded-full bg-white shadow-[0_0_4px_#e2f2ff]" />)}
+      </div>}
+    </div>
+    <button type="button" aria-label="Snow" aria-pressed={snowing} onClick={() => setSnowing(value => !value)} className="group absolute bottom-2 left-3 z-20 inline-flex min-h-11 items-center rounded-full focus-visible:outline-white sm:bottom-3 sm:left-4">
+      <span className={`inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-sm font-bold shadow-md ${snowing ? 'border-white bg-[#cceafa] text-[#173746]' : 'border-[#e4eff5] bg-[#173647] text-white group-hover:bg-[#245167]'}`}><Snowflake size={15} aria-hidden="true" /> Snow</span>
+    </button>
+  </section>
 }
 
 function FoodShare() {
@@ -122,7 +223,6 @@ function FoodShare() {
   const [actionError, setActionError] = useState('')
   const [listingError, setListingError] = useState('')
   const [apiState, setApiState] = useState<'loading' | 'live' | 'error' | 'unconfigured'>(donationsApiEnabled ? 'loading' : 'unconfigured')
-  const [snowmanCheer, setSnowmanCheer] = useState(false)
   const [listings, setListings] = useState<Listing[]>([])
   const filtered = useMemo(() => listings.filter(item => `${item.title} ${item.type} ${item.place}`.toLowerCase().includes(query.toLowerCase())), [listings, query])
   useEffect(() => {
@@ -230,7 +330,7 @@ function FoodShare() {
       setListingError(error instanceof Error ? error.message : 'The offering could not be saved. Please try again.')
     }
   }
-  return <div className="subpage wrap"><section className="subpage-hero food-hero"><div><p className="eyebrow"><HeartHandshake size={14} /> SHARE WHAT WE HAVE</p><h1>Good food<br />goes <em>around.</em></h1><p className="intro">A meal shared is a little more than a meal. Find food nearby, offer what you can, and help good things find their next table.</p><a className="button button-green" href="#food-listings">Find something nearby <ArrowDown size={15} /></a></div><div className="food-illustration"><div className="food-snowflake">✳</div><div className="food-basket"><span>🥖</span><span>🍊</span><span>🥬</span><span>🍞</span></div><button className={`snowman-control${snowmanCheer ? ' cheering' : ''}`} type="button" onClick={() => setSnowmanCheer(value => !value)} aria-pressed={snowmanCheer} aria-label="Say hello to the snowman"><img className="food-snowman" src={Snowman} alt="" aria-hidden="true"/><span>{snowmanCheer ? 'Hello, neighbour!' : 'Tap to say hi'}</span></button><div className="food-caption">GOOD FOOD.<br />GOOD NEIGHBOURS.</div></div></section>
+  return <div className="subpage wrap"><FoodShareWinterHero />
     <section className="food-guide"><div><span>01</span><b>Find something good</b><small>Browse nearby community offerings.</small></div><ArrowRight /><div><span>02</span><b>Reach out or share</b><small>Connect with a neighbour or post an offering.</small></div><ArrowRight /><div><span>03</span><b>Pass the warmth on</b><small>Take what you need. Give when you can.</small></div></section>
     <section id="food-listings" className="listings-section"><div className="section-heading"><div><p className="eyebrow">FROM YOUR NEIGHBOURS</p><h2>On the table <em>today.</em></h2></div><div>{donationsApiEnabled && <><button className="button button-light" onClick={showMyClaims}>My claims</button> <button className="button button-light" onClick={showMyListings}>My offerings</button></>} <button className="button button-green" onClick={openOfferForm}>Offer food <ArrowUpRight size={15} /></button></div></div><div className="listing-toolbar"><label className="search-field"><Search size={16} /><input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search food or neighbourhood" aria-label="Search food or neighbourhood" /></label><span><span className="live-dot" /> {apiState === 'loading' ? 'Loading offerings' : `${filtered.length} community offerings`}</span></div>{actionError && <p className="api-notice" role="alert">{actionError}</p>}{apiState === 'unconfigured' && <p className="api-notice" role="status">FoodShare is not connected to the shared AWS API. No sample or device-only food posts are shown.</p>}{apiState === 'error' && <p className="api-notice" role="status">FoodShare could not reach its shared API. Please refresh to try again.</p>}{apiState === 'loading' && <p className="api-notice" role="status">Loading shared community offerings…</p>}<div className="listing-grid">{filtered.map(item => <article className={`listing-card listing-${item.color}`} key={item.id}><div className="listing-card-top"><span>{item.type}</span><button className={saved.includes(item.id) ? 'save-button saved' : 'save-button'} onClick={() => setSaved(current => saved.includes(item.id) ? current.filter(id => id !== item.id) : [...current, item.id])} aria-label={saved.includes(item.id) ? 'Remove saved item' : 'Save item'}><Heart size={17} fill={saved.includes(item.id) ? 'currentColor' : 'none'} /></button></div><h3>{item.title}</h3><p className="listing-amount"><PackageCheck size={15} /> {item.amount}</p><div className="listing-meta"><span><MapPin size={14} />{item.place}</span><span><Clock3 size={14} />{item.date}</span></div><button className="listing-connect" disabled={!donationsApiEnabled} onClick={() => { if (!idToken) { setSignInForOffer(false); setShowSignIn(true); setSignInError('Sign in or create an account, then select Claim food again.') } else setClaimListing(item) }}>Claim food <ArrowUpRight size={14} /></button><button className="listing-connect" disabled={!donationsApiEnabled || interestSaving === item.id} onClick={() => void expressInterest(item)}>{interested.includes(item.id) ? 'Interest shared' : interestSaving === item.id ? 'Sharing…' : 'I’m interested · share email'} <ArrowUpRight size={14} /></button></article>)}</div>{filtered.length === 0 && apiState !== 'loading' && <p className="no-results">{apiState === 'error' ? 'The shared offerings could not be loaded. Try refreshing the page.' : 'No offerings match that search. Try another word or check back soon.'}</p>}</section>
     {showSignIn && <SignInModal title="Sign in to FoodShare." onClose={() => { setShowSignIn(false); setSignInError('') }} onSignedIn={() => { setShowSignIn(false); if (signInForOffer) setShowForm(true) }} error={signInError} setError={setSignInError} />}
@@ -313,6 +413,8 @@ function PostOffice({ community = false }: { community?: boolean }) {
   const [compose, setCompose] = useState(false)
   const [sleighFlying, setSleighFlying] = useState(false)
   const [wishTreeGlowing, setWishTreeGlowing] = useState(false)
+  const [sleighImageFailed, setSleighImageFailed] = useState(false)
+  const [wishImageFailed, setWishImageFailed] = useState(false)
   const [mailFlight, setMailFlight] = useState<LetterFlight | null>(null)
   const [mailboxRattle, setMailboxRattle] = useState(false)
   const mailboxRef = useRef<HTMLDivElement>(null)
@@ -450,14 +552,14 @@ function PostOffice({ community = false }: { community?: boolean }) {
   }
   const title = community ? 'Neighbourhood help exchange' : 'The Winter Post Office'
   return <div className={`subpage wrap ${community ? 'community-page' : 'postoffice-page'}`}><section className={`subpage-hero post-hero ${community ? 'community-hero' : ''}`}><div><p className="eyebrow">{community ? 'VERIFIED NEIGHBOURS, PRACTICAL HELP' : <><Mail size={14} /> A LITTLE SPACE FOR BIG-HEARTED MESSAGES</>}</p><h1>{community ? <>Give a hand.<br /><em>Ask for help.</em></> : <>Send kindness.<br /><em>Receive hope.</em></>}</h1><p className="intro">{community ? 'Offer something useful or post a request. Sign in so neighbours can see each post comes from a confirmed account.' : 'Leave a note, share a little hope, or let someone know they’re not alone. Choose a kindness category to post or reply without showing your identity.'}</p><button className="button button-green" onClick={() => setCompose(true)}>{community ? 'Post a request or offer' : 'Write an anonymous note'} <ArrowUpRight size={15} /></button></div>{community ? <div className="community-purpose"><h2>Two kinds of posts</h2><p><b>Help wanted</b> — a specific request from a signed-in neighbour.</p><p><b>Things to share</b> — an item or time you can offer, posted from a confirmed account.</p><small>Posts show a verified-account marker. They do not expose your email address.</small></div> : <div className="post-hero-art"><div ref={mailboxRef} className={mailboxRattle ? "postbox-shape receiving" : "postbox-shape"}><div className="postbox-cap"/><div className="postbox-slot"/><div className="postbox-symbol">✳</div><small>LETTERS<br />FOR EVERYONE</small></div><span className="postbox-caption">✳ A WARM WELCOME AWAITS</span></div>}</section>
-    {!community && <div className="postoffice-sleigh-row"><span>✳ A LITTLE WINTER MAGIC, ON ITS WAY</span><button className={`postoffice-sleigh${sleighFlying ? ' flying' : ''}`} type="button" onClick={() => setSleighFlying(true)} onAnimationEnd={() => setSleighFlying(false)} aria-label="Send Santa and the reindeer flying across the Post Office"><img src={SantaReindeer} alt="" aria-hidden="true"/></button></div>}
+    {!community && <div className="postoffice-sleigh-row"><span>✳ A LITTLE WINTER MAGIC, ON ITS WAY</span><button className={`postoffice-sleigh min-h-11${sleighFlying ? ' flying' : ''}`} type="button" onClick={() => setSleighFlying(true)} onAnimationEnd={() => setSleighFlying(false)} aria-label="Send Santa and the reindeer flying across the Post Office">{sleighImageFailed ? <Sparkles size={36} className="mx-auto text-[#782c37]" aria-hidden="true" /> : <img src={SantaReindeer} alt="" onError={() => setSleighImageFailed(true)} />}</button></div>}
     <section className="board-area" id="winter-board"><div className="board-title"><div><p className="eyebrow">PINNED WITH A LITTLE LOVE</p><h2>{title}<span>.</span></h2><p>Take a peek at the category. Open a note when it calls to you.</p>{postOfficeApiEnabled && !remoteEnabled && <p className="api-notice">The shared board is offline. Posting, likes, and replies are paused until it reconnects.</p>}</div><div className="board-live"><span className="live-dot" /> THE BOARD IS OPEN</div></div>
       <div className="board-filters" role="group" aria-label="Filter community notes"><button className={filter === 'all' ? 'filter-chip active' : 'filter-chip'} onClick={() => setFilter('all')}>{community ? 'All posts' : 'All notes'} <span>{notes.length}</span></button>{boardCategories.map(category => <button key={category} className={`filter-chip ${filter === category ? 'active' : ''}`} onClick={() => setFilter(category)}><i className={`category-dot ${categories[category].color}`} />{categories[category].label}</button>)}</div>
       <div className="cork-board"><div className="cork-texture" aria-hidden="true"/><div className="scattered-notes">{visible.map((note, index) => <button key={note.id} className={`pinned-note paper-${categories[note.category].color}`} onClick={() => setOpened(note)} style={{ '--turn': `${[-5, 3, -2, 4, 1, -4, 5, -1][index % 8]}deg`, '--lift': `${[-8, 11, -4, 8, -11, 4, 10, -6][index % 8]}px`, '--layer': index % 4 } as CSSProperties} aria-label={`Open ${categories[note.category].label} note from ${note.author}`}><span className="pushpin" aria-hidden="true"/><span className="pinned-label"><b>{categories[note.category].icon}</b>{categories[note.category].label}</span><span className="pinned-read">Open to read <ArrowUpRight size={13} /></span></button>)}</div>{visible.length === 0 && <div className="board-empty"><Snowflake /><b>No notes in this corner yet.</b><span>Be the first to leave a little warmth.</span><button onClick={() => setCompose(true)}>Write a note <ArrowRight size={14} /></button></div>}</div>
       <div className="board-bottom-note"><span><Sparkles size={14} /> A little reminder: kindness is always in season.</span><button className="quiet-link" onClick={() => setCompose(true)}>Have something to share? <b>Leave a note <ArrowUpRight size={14} /></b></button></div>
     </section>
     {!community && <section className="post-how"><div><p className="eyebrow">SMALL NOTES, BIG FEELING</p><h2>Kindness finds<br />its way <em>around.</em></h2><p>Pick a colour that feels like you. Write from the heart. Someone out there might need to read it today.</p></div><div className="post-steps"><div><span>01</span><b>Choose your colour</b><small>Ask, encourage, wish, write, or say thanks.</small></div><div><span>02</span><b>Write from the heart</b><small>A few words can mean more than you know.</small></div><div><span>03</span><b>Pin it for everyone</b><small>Your neighbours can open and reply to your note.</small></div></div></section>}
-    {!community && <section className="postoffice-winter-wish" aria-label="Interactive winter lights"><div><p className="eyebrow"><Snowflake size={14} /> A LITTLE WINTER MAGIC</p><h2>Make a little <em>wish.</em></h2><p>Tap the picture to make the lights glow.</p></div><button className={`postoffice-wish-tree${wishTreeGlowing ? ' glowing' : ''}`} type="button" onClick={() => setWishTreeGlowing(value => !value)} aria-pressed={wishTreeGlowing} aria-label={wishTreeGlowing ? 'Turn off the winter lights' : 'Light up the winter scene'}><img src={PostOfficeWinterScene} alt="A cozy Christmas scene with glowing lights and ornaments" /><span aria-hidden="true">✦</span></button></section>}
+    {!community && <section className="postoffice-winter-wish" aria-label="Interactive winter lights"><div><p className="eyebrow"><Snowflake size={14} /> A LITTLE WINTER MAGIC</p><h2>Make a little <em>wish.</em></h2><p>Tap the picture to make the lights glow.</p></div><button className={`postoffice-wish-tree${wishTreeGlowing ? ' glowing' : ''}`} type="button" onClick={() => setWishTreeGlowing(value => !value)} aria-pressed={wishTreeGlowing} aria-label={wishTreeGlowing ? 'Turn off the winter lights' : 'Light up the winter scene'}>{wishImageFailed ? <Mail className="mx-auto text-[#f4cc98]" size={28} aria-hidden="true" /> : <img src={`${import.meta.env.BASE_URL}christmas-post-desk.webp`} alt="Envelopes with cranberry ribbon and evergreen sprigs on a warmly lit desk" onError={() => setWishImageFailed(true)} />}<span aria-hidden="true">✦</span></button></section>}
     {mailFlight && <div ref={flightLetterRef} className="post-letter-flight" aria-hidden="true"><div className="post-letter-paper"><span className="post-letter-stamp">✦</span><small>ALORA WINTER POST</small><b>Dear neighbours,</b><i/><i/><i/></div></div>}
     {showSignIn && <SignInModal title="Sign in to the Post Office." onClose={() => setShowSignIn(false)} onSignedIn={() => { setShowSignIn(false); if (signInForCompose) setCompose(true) }} error={signInError} setError={setSignInError} />}
     {compose && <Modal title={community ? 'Post to the help exchange.' : 'Write a letter to a neighbour.'} subtitle={community ? 'Your email stays private; the post carries a verified-account marker.' : 'Kindness, wishes, gratitude, and open letters can be posted anonymously. Help requests need a confirmed account.'} onClose={() => setCompose(false)}><form className="modal-form letter-form" onSubmit={postNote}><label>{community ? 'What are you posting?' : 'Choose a note category'}<select name="category">{boardCategories.map(category => <option value={category} key={category}>{categories[category].icon} &nbsp; {categories[category].label}</option>)}</select></label><label>{community ? 'Details' : 'Your message'}<textarea name="message" required maxLength={280} placeholder={community ? 'Describe what you need or can offer…' : 'Dear neighbours…'} rows={5} /><small>{community ? 'Be specific, kind, and safe · up to 280 characters' : 'No account or name is needed for kindness notes · up to 280 characters'}</small></label>{community && <label>Display name<input name="author" maxLength={32} placeholder="Your name" required /></label>}{!community && <label>Sign your letter <span className="optional">(optional)</span><input name="author" maxLength={32} placeholder="A friendly neighbour" /></label>}<button className="button button-green" type="submit">{community ? 'Post to the board' : 'Seal & send letter'} <ArrowUpRight size={15} /></button></form></Modal>}
@@ -468,6 +570,8 @@ function PostOffice({ community = false }: { community?: boolean }) {
 
 function Impact() {
   const [joined, setJoined] = useState(false)
+  const [imageFailed, setImageFailed] = useState(false)
+  const [storyImageFailed, setStoryImageFailed] = useState(false)
   const [summary, setSummary] = useState<Awaited<ReturnType<typeof fetchImpactSummary>> | null>(null)
   const [summaryError, setSummaryError] = useState('')
   const [message, setMessage] = useState('')
@@ -484,9 +588,17 @@ function Impact() {
       catch (issue) { setError(issue instanceof Error ? issue.message : 'Could not add you to the update list.') }
     } else setError('The shared email signup API is not connected yet. Your email was not saved.')
   }
-  return <div className="subpage wrap"><section className="subpage-hero impact-hero"><div><p className="eyebrow"><Sparkles size={14} /> LITTLE THINGS, TOGETHER</p><h1>Look what<br />we can <em>do.</em></h1><p className="intro">Every meal shared, every note opened, every time someone shows up. This is what a community looks like.</p><a className="button button-green" href="#community-story">See how it adds up <ArrowDown size={15} /></a></div><div className="impact-illustration"><div className="impact-wreath">✳<small>GIVE<br />A LITTLE</small></div><div className="impact-flourish">together<br /><em>is warmer</em></div></div></section>
+  return <div className="subpage wrap"><section className="subpage-hero impact-hero"><div><p className="eyebrow"><Sparkles size={14} /> LITTLE THINGS, TOGETHER</p><h1>Look what<br />we can <em>do.</em></h1><p className="intro">Every meal shared, every note opened, every time someone shows up. This is what a community looks like.</p><a className="button button-green" href="#community-story">See how it adds up <ArrowDown size={15} /></a></div>
+    <figure className="relative m-0 aspect-[4/3] w-full overflow-hidden rounded-2xl bg-[#dceaf0] shadow-[0_12px_32px_#7296a229]">
+      {imageFailed
+        ? <div className="absolute inset-0 grid content-center justify-items-center gap-3 p-6 text-center text-sm text-[#254351]"><HandHeart size={32} aria-hidden="true" /> Neighbours sharing food at a community pantry</div>
+        : <img src={`${import.meta.env.BASE_URL}impact-community.webp`} onError={() => setImageFailed(true)} alt="Neighbours sharing fresh vegetables across a community pantry table" width={762} height={506} className="absolute inset-0 h-full w-full object-cover" />}
+    </figure>
+  </section>
     <section className="impact-stats live-impact-stats"><div><b>{summary?.availableOfferings ?? '—'}</b><small>Food offerings available now</small></div><div><b>{summary?.activeClaims ?? '—'}</b><small>Pickups currently reserved</small></div><div><b>{summary?.completedRescues ?? '—'}</b><small>Pickups marked complete</small></div></section>{summaryError && <p className="api-notice" role="status">Live totals unavailable: {summaryError}</p>}{!summary && !summaryError && <p className="api-notice" role="status">{impactApiEnabled ? 'Loading live totals from AWS…' : 'Live impact totals are not connected to AWS yet.'}</p>}<p className="impact-count-note">These are real donation records from the shared AWS database. Each count represents an offering or pickup, not an estimated number of meals or people reached.</p>
-    <section className="impact-story" id="community-story"><div className="story-illustration"><img className="story-tree-art" src={HolidayTree} alt="" aria-hidden="true"/><img className="story-snowman" src={Snowman} alt="" aria-hidden="true"/></div><div><p className="eyebrow">IT STARTS CLOSE TO HOME</p><h2>Warmth is something<br />we <em>make together.</em></h2><p>Alora brings neighbours, local food partners, and caring community members together. A shared meal can ease a hard week. A thoughtful note can remind someone they’re seen. Small gestures become a culture of care.</p><p>We’re still growing, and every neighbour who joins makes the circle a little wider.</p><Link className="button button-green" to="/foodshare">Be part of it <ArrowUpRight size={15} /></Link></div></section>
+    <section className="impact-story" id="community-story"><figure className="relative m-0 aspect-[4/3] overflow-hidden rounded-2xl bg-[#e9efe3] shadow-[0_12px_32px_#23463824]">{storyImageFailed
+      ? <div className="absolute inset-0 grid content-center justify-items-center gap-3 p-6 text-center text-sm text-[#254d3d]"><HandHeart size={32} aria-hidden="true" /> Preparing food to share with neighbours</div>
+      : <img src={`${import.meta.env.BASE_URL}impact-sharing-table.webp`} alt="A volunteer sets a bag of bread and oranges on a Christmas sharing table" loading="lazy" onError={() => setStoryImageFailed(true)} className="absolute inset-0 h-full w-full object-cover object-center" />}</figure><div><p className="eyebrow">IT STARTS CLOSE TO HOME</p><h2>Warmth is something<br />we <em>make together.</em></h2><p>Alora brings neighbours, local food partners, and caring community members together. A shared meal can ease a hard week. A thoughtful note can remind someone they’re seen. Small gestures become a culture of care.</p><p>We’re still growing, and every neighbour who joins makes the circle a little wider.</p><Link className="button button-green" to="/foodshare">Be part of it <ArrowUpRight size={15} /></Link></div></section>
     <section className="join-card"><div><p className="eyebrow">THERE’S A PLACE FOR YOU HERE</p><h2>{joined ? 'You’re on the list.' : 'Come be a good neighbour.'}</h2><p>{joined ? (weeklyEmailsEnabled ? 'You’re opted in to weekly emails with real Alora impact totals. Every message includes an unsubscribe link.' : 'Your opt-in is saved in AWS. Weekly emails will begin after Alora finishes email sender setup.') : 'Opt in to weekly emails with live food rescue totals. Your email is stored in AWS only after you consent, and every message includes an unsubscribe link.'}</p>{message && <p className="api-notice" role="status">{message}</p>}{error && <p className="api-notice" role="alert">{error}</p>}</div>{joined ? <span className="joined-check"><Check size={24} /></span> : subscriptionsApiEnabled ? <form onSubmit={join}><label className="visually-hidden" htmlFor="join-email">Your email address</label><input id="join-email" name="email" type="email" required placeholder="Your email address"/><label className="subscription-consent"><input type="checkbox" required/><span>I agree to receive weekly impact emails. I can unsubscribe at any time.</span></label><button className="button button-green" type="submit">Count me in <ArrowUpRight size={15} /></button></form> : <p className="api-notice">Email signup isn’t connected; no email has been saved.</p>}</section>
   </div>
 }
@@ -495,8 +607,7 @@ function NotFound() { return <section className="not-found wrap"><Snowflake size
 
 function AppShell() {
   const { pathname } = useLocation()
-  if (pathname === '/noel-post' || pathname === '/noel-post/') return <NoelPost />
-  return <div className={pathname === '/' ? 'site-shell home-shell' : 'site-shell'}><div className="snow-overlay" aria-hidden="true"/><Header /><main><Routes><Route path="/" element={<Home />} /><Route path="/foodshare" element={<FoodShare />} /><Route path="/winter-wedding-rescue" element={<WinterWeddingRescue />} /><Route path="/postoffice" element={<PostOffice />} /><Route path="/board" element={<PostOffice community />} /><Route path="/impact" element={<Impact />} /><Route path="/oauth/callback" element={<OAuthCallback />} /><Route path="/unsubscribe" element={<Unsubscribe />} /><Route path="*" element={<NotFound />} /></Routes></main><Footer /></div>
+  return <div className={pathname === '/' ? 'site-shell home-shell' : 'site-shell'}>{!/^\/foodshare\/*$/i.test(pathname) && <div className="snow-overlay" aria-hidden="true"/>}<Header /><main><Routes><Route path="/" element={<Home />} /><Route path="/foodshare" element={<FoodShare />} /><Route path="/winter-wedding-rescue" element={<WinterWeddingRescue />} /><Route path="/postoffice" element={<PostOffice />} /><Route path="/board" element={<PostOffice community />} /><Route path="/impact" element={<Impact />} /><Route path="/oauth/callback" element={<OAuthCallback />} /><Route path="/unsubscribe" element={<Unsubscribe />} /><Route path="*" element={<NotFound />} /></Routes></main><Footer /></div>
 }
 
 export default function App() { return <AuthProvider><AppShell /></AuthProvider> }
