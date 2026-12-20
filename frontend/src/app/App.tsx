@@ -27,6 +27,25 @@ type Note = PostOfficeNote
 type PostOfficeDraft = { category: Category | 'offer'; message: string; author: string; board: 'postoffice' | 'community' }
 type LetterFlight = { draft: PostOfficeDraft; startX: number; startY: number }
 type Listing = { id: string; title: string; type: string; amount: string; place: string; date: string; color: string; status?: string; claimantEmail?: string; donorEmail?: string; rescuePriority?: string; giverPickupConfirmedAt?: string; claimerPickupConfirmedAt?: string }
+const POSTOFFICE_STORAGE_KEY = 'alora-winter-notes'
+
+function readSavedNotes(board: 'postoffice' | 'community'): Note[] {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(POSTOFFICE_STORAGE_KEY) || '[]')
+    if (!Array.isArray(saved)) return []
+    return saved.filter((note): note is Note => Boolean(note && typeof note === 'object' && categories[note.category as Category] && (note.board || 'postoffice') === board))
+  } catch {
+    return []
+  }
+}
+
+function saveNotes(board: 'postoffice' | 'community', notes: Note[]) {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(POSTOFFICE_STORAGE_KEY) || '[]')
+    const otherBoard = Array.isArray(saved) ? saved.filter(note => note && typeof note === 'object' && (note.board || 'postoffice') !== board) : []
+    window.localStorage.setItem(POSTOFFICE_STORAGE_KEY, JSON.stringify([...otherBoard, ...notes.map(note => ({ ...note, board }))]))
+  } catch { /* Storage may be unavailable. */ }
+}
 
 const categories: Record<Category, { label: string; color: string; icon: string }> = {
   help: { label: 'Help wanted', color: 'blue', icon: '♡' },
@@ -407,7 +426,8 @@ function Unsubscribe() {
 
 function PostOffice({ community = false }: { community?: boolean }) {
   const { idToken } = useAuth()
-  const [notes, setNotes] = useState<Note[]>([])
+  const board = community ? 'community' : 'postoffice'
+  const [notes, setNotes] = useState<Note[]>(() => readSavedNotes(board))
   const [filter, setFilter] = useState<Category | 'all'>('all')
   const [opened, setOpened] = useState<Note | null>(null)
   const [compose, setCompose] = useState(false)
@@ -429,28 +449,28 @@ function PostOffice({ community = false }: { community?: boolean }) {
   const visible = useMemo(() => filter === 'all' ? notes : notes.filter(note => note.category === filter), [filter, notes])
   const boardCategories = community ? (['help', 'offer'] as Category[]) : categoryOrder.filter(category => category !== 'offer')
   useEffect(() => {
-    if (!postOfficeApiEnabled) { setNotes([]); setRemoteEnabled(false); return }
+    if (!postOfficeApiEnabled) { setRemoteEnabled(false); return }
     let cancelled = false
-    fetchPostOfficeNotes(filter, community ? 'community' : 'postoffice').then(remoteNotes => {
-      if (!cancelled) { setNotes(remoteNotes); setRemoteEnabled(true) }
+    fetchPostOfficeNotes(filter, board).then(remoteNotes => {
+      if (!cancelled) { setNotes(remoteNotes.map(note => ({ ...note, board }))); setRemoteEnabled(true) }
     }).catch(() => {
-      if (!cancelled) { setNotes([]); setRemoteEnabled(false) }
+      if (!cancelled) setRemoteEnabled(false)
     })
     return () => { cancelled = true }
-  }, [filter, community])
+  }, [filter, board])
+  useEffect(() => {
+    if (!remoteEnabled) saveNotes(board, notes)
+  }, [board, notes, remoteEnabled])
   async function pinDeliveredLetter(draft: PostOfficeDraft) {
     let fresh: Note = { id: String(Date.now()), ...draft, date: 'Just now', likes: 0, replies: [] }
+    let savedLocally = !remoteEnabled
     if (remoteEnabled) {
       try { fresh = await createPostOfficeNote(draft, idToken) }
-      catch (error) { setToast(error instanceof Error ? error.message : 'Could not post your note.'); setTimeout(() => setToast(''), 3200); setMailFlight(null); return }
-    } else if (postOfficeApiEnabled) {
-      setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 3200); return
-    } else {
-      setToast('The Post Office is not connected to AWS yet. No note was saved.'); setTimeout(() => setToast(''), 3200); setMailFlight(null); return
+      catch { setRemoteEnabled(false); savedLocally = true }
     }
     setNotes(current => [fresh, ...current]); setFilter('all'); setMailboxRattle(true)
     setTimeout(() => setMailboxRattle(false), 520)
-    setToast('Your letter has arrived and is pinned on the board.')
+    setToast(savedLocally ? 'AWS is unavailable. Your letter is saved on this device.' : 'Your letter has arrived and is pinned on the board.')
     setTimeout(() => setToast(''), 3200)
     requestAnimationFrame(() => document.getElementById('winter-board')?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
   }
@@ -459,7 +479,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     const letter = flightLetterRef.current
     const mailbox = mailboxRef.current
     if (!letter || !mailbox) return
-    const targetRect = mailbox.getBoundingClientRect()
+    const targetRect = (mailbox.querySelector<HTMLElement>('.postbox-slot') || mailbox).getBoundingClientRect()
     const width = window.innerWidth
     const height = window.innerHeight
     const target = { x: targetRect.left + targetRect.width / 2, y: targetRect.top + targetRect.height / 2 }
@@ -493,14 +513,20 @@ function PostOffice({ community = false }: { community?: boolean }) {
         y: inverse ** 3 * spiralEnd.y + 3 * inverse ** 2 * t * controlOne.y + 3 * inverse * t ** 2 * controlTwo.y + t ** 3 * target.y,
       })
     }
+    const insertionStart = points.length - 1
+    const insertionSamples = 16
+    for (let index = 1; index <= insertionSamples; index += 1) {
+      points.push({ x: target.x, y: target.y + 30 * index / insertionSamples })
+    }
     const frames: Keyframe[] = points.map((point, index) => {
       const previous = points[Math.max(0, index - 1)]
       const next = points[Math.min(points.length - 1, index + 1)]
       const angle = Math.atan2(next.y - previous.y, next.x - previous.x) * 180 / Math.PI
-      const isLast = index === points.length - 1
+      const insertionProgress = index < insertionStart ? 0 : (index - insertionStart) / insertionSamples
+      const enteringBox = index >= insertionStart
       return {
-        transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) rotate(${angle}deg) scale(${isLast ? .28 : 1})`,
-        opacity: index === 0 ? 0 : isLast ? 0 : 1,
+        transform: `translate(${point.x}px, ${point.y}px) translate(-50%, -50%) rotate(${angle}deg) scale(${enteringBox ? 1 - insertionProgress * .94 : 1})`,
+        opacity: index === 0 ? 0 : insertionProgress > .82 ? Math.max(0, (1 - insertionProgress) / .18) : 1,
         offset: index / (points.length - 1),
         easing: 'linear',
       }
@@ -516,8 +542,7 @@ function PostOffice({ community = false }: { community?: boolean }) {
     const rect = event.currentTarget.getBoundingClientRect()
     const category = String(form.get('category')) as Category | 'offer'
     const draft: PostOfficeDraft = { category, message: String(form.get('message')).trim(), author: String(form.get('author')).trim() || 'A neighbour', board: community ? 'community' : 'postoffice' }
-    if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS yet. No note was saved.'); setTimeout(() => setToast(''), 3200); setCompose(false); return }
-    if ((community || category === 'help' || category === 'offer') && !idToken) { setCompose(false); setSignInForCompose(true); setShowSignIn(true); setSignInError('Sign in first, then write your request or offer.'); return }
+    if (remoteEnabled && (community || category === 'help' || category === 'offer') && !idToken) { setCompose(false); setSignInForCompose(true); setShowSignIn(true); setSignInError('Sign in first, then write your request or offer.'); return }
     setCompose(false)
     setMailFlight({ draft, startX: rect.left + rect.width / 2, startY: rect.top + rect.height / 2 })
     document.documentElement.style.scrollBehavior = 'auto'
@@ -526,34 +551,30 @@ function PostOffice({ community = false }: { community?: boolean }) {
   }
   async function likeNote(note: Note) {
     if (note.liked) return
-    if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS. No reaction was saved.'); setTimeout(() => setToast(''), 2800); return }
-    if (postOfficeApiEnabled && !remoteEnabled) { setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 2800); return }
     let updated: Note = { ...note, liked: true, likes: note.likes + 1 }
-    if (!idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then like this note.'); return }
     if (remoteEnabled) {
+      if (!idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then like this note.'); return }
       try { updated = await likePostOfficeNote(note.id, idToken) }
-      catch (error) { setToast(error instanceof Error ? error.message : 'Could not like this note.'); setTimeout(() => setToast(''), 2800); return }
+      catch { setRemoteEnabled(false) }
     }
     setNotes(current => current.map(item => item.id === note.id ? updated : item))
     setOpened(updated)
   }
   async function sendReply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!opened || !reply.trim()) return
-    if (!postOfficeApiEnabled) { setToast('The Post Office is not connected to AWS. No reply was saved.'); setTimeout(() => setToast(''), 2800); return }
-    if (postOfficeApiEnabled && !remoteEnabled) { setToast('The shared board is offline. Please try again later.'); setTimeout(() => setToast(''), 2800); return }
     const requiresSignIn = community || opened.category === 'help' || opened.category === 'offer'
-    if (requiresSignIn && !idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then reply to this request or offer.'); return }
+    if (remoteEnabled && requiresSignIn && !idToken) { setOpened(null); setSignInForCompose(false); setShowSignIn(true); setSignInError('Sign in first, then reply to this request or offer.'); return }
     let updated = { ...opened, replies: [...opened.replies, `${author.trim() || 'A neighbour'}: ${reply.trim()}`] }
     if (remoteEnabled) {
       try { updated = await replyToPostOfficeNote(opened.id, author.trim() || 'A neighbour', reply.trim(), idToken, requiresSignIn) }
-      catch (error) { setToast(error instanceof Error ? error.message : 'Could not send your reply.'); setTimeout(() => setToast(''), 2800); return }
+      catch { setRemoteEnabled(false) }
     }
     setNotes(current => current.map(note => note.id === opened.id ? updated : note)); setOpened(updated); setReply(''); setToast('Your kind reply has been added.'); setTimeout(() => setToast(''), 2800)
   }
   const title = community ? 'Neighbourhood help exchange' : 'The Winter Post Office'
   return <div className={`subpage wrap ${community ? 'community-page' : 'postoffice-page'}`}><section className={`subpage-hero post-hero ${community ? 'community-hero' : ''}`}><div><p className="eyebrow">{community ? 'VERIFIED NEIGHBOURS, PRACTICAL HELP' : <><Mail size={14} /> A LITTLE SPACE FOR BIG-HEARTED MESSAGES</>}</p><h1>{community ? <>Give a hand.<br /><em>Ask for help.</em></> : <>Send kindness.<br /><em>Receive hope.</em></>}</h1><p className="intro">{community ? 'Offer something useful or post a request. Sign in so neighbours can see each post comes from a confirmed account.' : 'Leave a note, share a little hope, or let someone know they’re not alone. Choose a kindness category to post or reply without showing your identity.'}</p><button className="button button-green" onClick={() => setCompose(true)}>{community ? 'Post a request or offer' : 'Write an anonymous note'} <ArrowUpRight size={15} /></button></div>{community ? <div className="community-purpose"><h2>Two kinds of posts</h2><p><b>Help wanted</b> — a specific request from a signed-in neighbour.</p><p><b>Things to share</b> — an item or time you can offer, posted from a confirmed account.</p><small>Posts show a verified-account marker. They do not expose your email address.</small></div> : <div className="post-hero-art"><div ref={mailboxRef} className={mailboxRattle ? "postbox-shape receiving" : "postbox-shape"}><div className="postbox-cap"/><div className="postbox-slot"/><div className="postbox-symbol">✳</div><small>LETTERS<br />FOR EVERYONE</small></div><span className="postbox-caption">✳ A WARM WELCOME AWAITS</span></div>}</section>
     {!community && <div className="postoffice-sleigh-row"><span>✳ A LITTLE WINTER MAGIC, ON ITS WAY</span><button className={`postoffice-sleigh min-h-11${sleighFlying ? ' flying' : ''}`} type="button" onClick={() => setSleighFlying(true)} onAnimationEnd={() => setSleighFlying(false)} aria-label="Send Santa and the reindeer flying across the Post Office">{sleighImageFailed ? <Sparkles size={36} className="mx-auto text-[#782c37]" aria-hidden="true" /> : <img src={SantaReindeer} alt="" onError={() => setSleighImageFailed(true)} />}</button></div>}
-    <section className="board-area" id="winter-board"><div className="board-title"><div><p className="eyebrow">PINNED WITH A LITTLE LOVE</p><h2>{title}<span>.</span></h2><p>Take a peek at the category. Open a note when it calls to you.</p>{postOfficeApiEnabled && !remoteEnabled && <p className="api-notice">The shared board is offline. Posting, likes, and replies are paused until it reconnects.</p>}</div><div className="board-live"><span className="live-dot" /> THE BOARD IS OPEN</div></div>
+    <section className="board-area" id="winter-board"><div className="board-title"><div><p className="eyebrow">PINNED WITH A LITTLE LOVE</p><h2>{title}<span>.</span></h2><p>Take a peek at the category. Open a note when it calls to you.</p>{postOfficeApiEnabled && !remoteEnabled && <p className="api-notice">The shared board is offline. New notes, likes, and replies are saved on this device.</p>}</div><div className="board-live"><span className="live-dot" /> THE BOARD IS OPEN</div></div>
       <div className="board-filters" role="group" aria-label="Filter community notes"><button className={filter === 'all' ? 'filter-chip active' : 'filter-chip'} onClick={() => setFilter('all')}>{community ? 'All posts' : 'All notes'} <span>{notes.length}</span></button>{boardCategories.map(category => <button key={category} className={`filter-chip ${filter === category ? 'active' : ''}`} onClick={() => setFilter(category)}><i className={`category-dot ${categories[category].color}`} />{categories[category].label}</button>)}</div>
       <div className="cork-board"><div className="cork-texture" aria-hidden="true"/><div className="scattered-notes">{visible.map((note, index) => <button key={note.id} className={`pinned-note paper-${categories[note.category].color}`} onClick={() => setOpened(note)} style={{ '--turn': `${[-5, 3, -2, 4, 1, -4, 5, -1][index % 8]}deg`, '--lift': `${[-8, 11, -4, 8, -11, 4, 10, -6][index % 8]}px`, '--layer': index % 4 } as CSSProperties} aria-label={`Open ${categories[note.category].label} note from ${note.author}`}><span className="pushpin" aria-hidden="true"/><span className="pinned-label"><b>{categories[note.category].icon}</b>{categories[note.category].label}</span><span className="pinned-read">Open to read <ArrowUpRight size={13} /></span></button>)}</div>{visible.length === 0 && <div className="board-empty"><Snowflake /><b>No notes in this corner yet.</b><span>Be the first to leave a little warmth.</span><button onClick={() => setCompose(true)}>Write a note <ArrowRight size={14} /></button></div>}</div>
       <div className="board-bottom-note"><span><Sparkles size={14} /> A little reminder: kindness is always in season.</span><button className="quiet-link" onClick={() => setCompose(true)}>Have something to share? <b>Leave a note <ArrowUpRight size={14} /></b></button></div>
