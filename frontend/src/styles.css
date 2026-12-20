@@ -373,6 +373,15 @@ body{background:#edf5f8;color:#2b4652}
 @keyframes mailbox-receive{0%,100%{filter:brightness(1)}30%{filter:brightness(1.2)}65%{filter:brightness(.96)}}
 .letter-form textarea{border-color:#e6d8b8;background:repeating-linear-gradient(to bottom,#fffdf5 0,#fffdf5 27px,#e8dfce 28px);font:18px/1.55 var(--script);color:#385865;padding:12px 14px}
 .post-letter-flight{position:fixed;left:0;top:0;z-index:60;width:150px;height:104px;pointer-events:none;opacity:0;will-change:transform,opacity}
+.letter-form .category-field{display:grid;gap:6px}
+.category-field-title{font-size:9px;font-weight:600;color:#4b5d51}
+.category-picker{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:7px}
+.letter-form .category-choice{position:relative;display:flex;align-items:center;gap:8px;min-height:42px;padding:8px 10px;border:1px solid #dce2d8;background:#fffefa;color:#4d6355;cursor:pointer;transition:border-color .18s,background .18s}
+.category-choice input{position:absolute;width:1px;height:1px;opacity:0}
+.category-choice svg{flex:none;color:#688b70}
+.category-choice span{font-size:8px;font-weight:600}
+.category-choice:has(input:checked){border-color:#688b70;background:#eaf0e7;color:#254d3d}
+.category-choice:focus-within{outline:2px solid #b37852;outline-offset:2px}
 .post-letter-paper{position:relative;width:100%;height:100%;display:flex;flex-direction:column;gap:7px;padding:14px 14px 11px;border:1px solid #d9cda9;border-radius:4px;background:linear-gradient(145deg,#fffef8,#f6efd9);box-shadow:0 12px 25px #24485a38;color:#44616b;transform:rotate(-2deg)}
 .post-letter-paper small{font-size:6px;font-weight:700;letter-spacing:.14em;color:#7d969b}
 .post-letter-paper b{font:17px/1 var(--script);font-weight:600;margin-top:3px}
