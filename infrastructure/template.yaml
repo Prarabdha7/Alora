@@ -129,6 +129,9 @@ Resources:
     Properties:
       BillingMode: PAY_PER_REQUEST
       DeletionProtectionEnabled: true
+      TimeToLiveSpecification:
+        AttributeName: expiresAt
+        Enabled: true
       AttributeDefinitions:
         - AttributeName: donationId
           AttributeType: S

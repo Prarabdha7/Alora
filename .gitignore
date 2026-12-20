@@ -17,3 +17,6 @@ htmlcov/
 *.log
 .DS_Store
 Thumbs.db
+
+# Local agent handoff (contains project/account context)
+context.md

@@ -2,7 +2,8 @@ version = 0.1
 
 [default.deploy.parameters]
 stack_name = "alora-foundation"
-resolve_s3 = true
+resolve_s3 = false
+s3_bucket = "alora-deployment-artifacts-715783198161-ap-southeast-2"
 s3_prefix = "alora-foundation"
 region = "ap-southeast-2"
 confirm_changeset = true

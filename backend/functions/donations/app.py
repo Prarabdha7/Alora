@@ -458,7 +458,7 @@ def claim_donation(event, donation_id, subject):
     try:
         result = table().update_item(
             Key={"donationId": donation_id},
-            UpdateExpression="SET #status = :claimed, statusDeadlineKey = :sort_key, claimedByUserId = :claimant, claimantEmail = :email, claimType = :claim_type, claimedAt = :now, updatedAt = :now",
+            UpdateExpression="SET #status = :claimed, statusDeadlineKey = :sort_key, claimedByUserId = :claimant, claimantEmail = :email, claimType = :claim_type, claimedAt = :now, updatedAt = :now REMOVE expiresAt",
             ConditionExpression="#status = :available AND collectionDeadline > :now AND donorUserId <> :claimant",
             ExpressionAttributeNames={"#status": "status"},
             ExpressionAttributeValues={":claimed": "claimed", ":available": "available", ":sort_key": f"claimed#{now}", ":claimant": subject, ":email": claims["email"], ":claim_type": claim_type, ":now": now},
@@ -590,7 +590,7 @@ def handler(event, context):
             message = "Request body must be valid JSON" if isinstance(error, json.JSONDecodeError) else str(error)
             return response(400, {"error": {"code": "INVALID_REQUEST", "message": message}})
         now = datetime.now(timezone.utc).isoformat()
-        donation.update({"donationId": str(uuid.uuid4()), "donorUserId": subject, "status": "available", "statusDeadlineKey": f"available#{donation['collectionDeadline']}", "createdAt": now, "updatedAt": now})
+        donation.update({"donationId": str(uuid.uuid4()), "donorUserId": subject, "status": "available", "statusDeadlineKey": f"available#{donation['collectionDeadline']}", "expiresAt": int(parse_time(donation["collectionDeadline"], "collectionDeadline").timestamp()), "createdAt": now, "updatedAt": now})
         identity = user_claims(event)
         if identity.get("email") and identity.get("email_verified") in (True, "true"):
             donation["donorEmail"] = identity["email"]

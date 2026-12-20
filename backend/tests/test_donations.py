@@ -47,6 +47,7 @@ class FakeTable:
             raise error
         if ":claimant" in values:
             item.update({"status": values[":claimed"], "claimedByUserId": values[":claimant"], "claimantEmail": values[":email"], "claimType": values[":claim_type"], "claimedAt": now})
+            item.pop("expiresAt", None)
         elif ":delivered" in values:
             item.update({"status": values[":delivered"], "deliveredAt": now})
         elif "giverPickupConfirmedAt" in UpdateExpression or "claimerPickupConfirmedAt" in UpdateExpression:
@@ -92,6 +93,7 @@ class DonationHandlerTests(unittest.TestCase):
         self.assertEqual(item["title"], "Family meal")
         self.assertEqual(item["status"], "available")
         self.assertEqual(item["donorUserId"], "test-user")
+        self.assertEqual(item["expiresAt"], int(datetime.fromisoformat(self.payload["collectionDeadline"]).timestamp()))
         fetched = app.handler(self.request("GET", donation_id=item["donationId"]), None)
         self.assertEqual(fetched["statusCode"], 200)
         self.assertEqual(json.loads(fetched["body"]), item)
@@ -202,6 +204,7 @@ class DonationHandlerTests(unittest.TestCase):
         first = app.handler(claim_request, None)
         self.assertEqual(first["statusCode"], 200)
         self.assertEqual(json.loads(first["body"])["donation"]["status"], "claimed")
+        self.assertNotIn("expiresAt", self.table.items[donation_id])
         self.assertIn("#status = :available", self.table.update_parameters["ConditionExpression"])
         second = app.handler(claim_request, None)
         self.assertEqual(second["statusCode"], 409)
